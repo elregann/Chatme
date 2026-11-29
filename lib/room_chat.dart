@@ -31,9 +31,11 @@ import 'ui/contacts/contact_profile.dart';
 import 'core/utils/shortcut_helper.dart';
 import 'core/utils/temp_id.dart';
 import 'services/link_preview_service.dart';
+import 'services/recent_media.dart';
 import 'widgets/message_bubble.dart';
 import 'widgets/message_highlight.dart';
 import 'widgets/chatme_menu.dart';
+import 'widgets/chat_media_attachment_panel.dart';
 import 'widgets/confirm_dialog.dart';
 import 'widgets/chat_reaction_popup.dart';
 import 'widgets/chat_reaction_picker_sheet.dart';
@@ -123,6 +125,26 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
   String? _composerUrl;
   String? _dismissedUrl;
   LinkPreviewData? _composerPreview;
+  final RecentMediaRepository _recentMediaRepository = RecentMediaRepository();
+
+  // Attachment panel <-> keyboard dock. Items are published before their
+  // thumbnails resolve so tapping the clip never waits on the gallery.
+  bool _isAttachmentPanelOpen = false;
+  // The dock keeps this compact height in both states. Expanding only grows a
+  // sheet above the composer, so the input bar never moves.
+  double _attachmentPanelHeight = 0.0;
+  double _attachmentPanelExpandedHeight = 0.0;
+  bool _attachmentPanelExpanded = false;
+  late final AnimationController _attachmentSheetController;
+  final ValueNotifier<bool> _attachmentPanelMounted = ValueNotifier<bool>(false);
+  final ScrollController _recentMediaScrollController = ScrollController();
+  final ValueNotifier<List<RecentMediaItem>> _recentMediaItems =
+      ValueNotifier<List<RecentMediaItem>>(const <RecentMediaItem>[]);
+  final ValueNotifier<int> _recentMediaExpectedCount = ValueNotifier<int>(0);
+  bool _recentMediaLoadStarted = false;
+  bool _recentMediaLoading = false;
+  bool _recentMediaReachedEnd = false;
+  int _recentMediaPage = 0;
 
   // Emoji panel <-> keyboard dock.
   bool _isEmojiPanelOpen = false;
@@ -176,6 +198,10 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     _emojiRevealController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 180),
+    );
+    _attachmentSheetController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 260),
     );
     WidgetsBinding.instance.addObserver(this);
     NotificationHandler.clearNotification(
@@ -353,6 +379,13 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
       if (_isEmojiPanelOpen && !_isEmojiPanelClosing && bottom == 0) {
         setState(() => _emojiPanelHeight = _emojiHeightForOpening());
       }
+      if (_isAttachmentPanelOpen && bottom == 0) {
+        final height = _emojiHeightForOpening();
+        setState(() {
+          _emojiPanelHeight = height;
+          _attachmentPanelHeight = height;
+        });
+      }
     }
 
     // A keyboard height only counts once it stopped moving, so the middle of
@@ -374,12 +407,18 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
 
   void _handleComposerFocusChanged() {
     if (!mounted || _isRestoringEmojiCaret) return;
+    if (_focusNode.hasFocus && _isAttachmentPanelOpen) {
+      // The user tapped the field: give the keyboard its place back.
+      _closeAttachmentPanel(keepFocus: true);
+      return;
+    }
     if (_focusNode.hasFocus && _isEmojiPanelOpen && !_isEmojiPanelClosing) {
       _restoreKeyboardFromEmojiPanel();
     }
   }
 
   void _toggleEmojiPanel() {
+    if (_isAttachmentPanelOpen) _closeAttachmentPanel();
     if (_isEmojiPanelOpen && _isEmojiPanelClosing) {
       // The icon has already flipped back to emoji. A fast tap must honor what
       // is on screen instead of starting another keyboard restore.
@@ -409,7 +448,9 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     setState(() {
       _isEmojiPanelOpen = true;
       _isEmojiPanelClosing = false;
-      _emojiPanelHeight = _emojiHeightForOpening();
+      final height = _emojiHeightForOpening();
+      _emojiPanelHeight = height;
+      _attachmentPanelHeight = height;
     });
 
     if (hasKeyboard) {
@@ -541,6 +582,11 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     _keyboardSettleTimer?.cancel();
     _emojiPanelMounted.dispose();
     _emojiRevealController.dispose();
+    _attachmentSheetController.dispose();
+    _attachmentPanelMounted.dispose();
+    _recentMediaScrollController.dispose();
+    _recentMediaItems.dispose();
+    _recentMediaExpectedCount.dispose();
 
     _anchoredController.itemPositions.removeListener(_handlePositionsChanged);
     _anchoredController.dispose();
@@ -808,57 +854,245 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     await voiceRecorder.cancel();
   }
 
+  void _toggleAttachmentPanel() {
+    if (kIsWeb) return;
+    if (_isAttachmentPanelOpen) {
+      if (_attachmentPanelExpanded) {
+        _collapseAttachmentPanel();
+      } else {
+        _closeAttachmentPanel();
+      }
+      return;
+    }
+
+    if (_isEmojiPanelOpen) _closeEmojiPanel();
+    _wantsKeyboard = false;
+    _focusNode.unfocus();
+
+    _attachmentPanelMounted.value = true;
+    setState(() {
+      _isAttachmentPanelOpen = true;
+      _attachmentPanelExpanded = false;
+      _attachmentPanelExpandedHeight = 0;
+      _attachmentSheetController.value = 0.0;
+      final height = _emojiHeightForOpening();
+      _emojiPanelHeight = height;
+      _attachmentPanelHeight = height;
+      if (!_recentMediaLoadStarted) _recentMediaExpectedCount.value = 6;
+    });
+
+    _startRecentMediaLoadIfNeeded();
+  }
+
+  void _expandAttachmentPanel() {
+    if (!_isAttachmentPanelOpen || _attachmentPanelExpanded) return;
+    final screenHeight = _readScreenSize().height;
+    final expanded = math.min(
+      screenHeight * 0.82,
+      screenHeight - 140,
+    );
+    if (expanded <= _attachmentPanelHeight) return;
+    setState(() {
+      _attachmentPanelExpanded = true;
+      _attachmentPanelExpandedHeight = expanded.toDouble();
+    });
+    _attachmentSheetController.animateTo(
+      1.0,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _collapseAttachmentPanel() {
+    if (!_isAttachmentPanelOpen || !_attachmentPanelExpanded) return;
+    setState(() => _attachmentPanelExpanded = false);
+    _attachmentSheetController.animateTo(
+      0.0,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _closeAttachmentPanel({bool keepFocus = false}) {
+    if (!_isAttachmentPanelOpen) return;
+    _attachmentSheetController.value = 0.0;
+    setState(() {
+      _isAttachmentPanelOpen = false;
+      _attachmentPanelExpanded = false;
+      _attachmentPanelExpandedHeight = 0;
+    });
+    _attachmentPanelMounted.value = false;
+    if (!keepFocus) {
+      _wantsKeyboard = false;
+      _focusNode.unfocus();
+    }
+  }
+
+  void _openKeyboardFromAttachmentPanel() {
+    _closeAttachmentPanel(keepFocus: true);
+    _wantsKeyboard = true;
+    if (!_focusNode.hasFocus) {
+      _focusNode.allowKeyboardOnNextFocus();
+      _focusNode.requestFocus();
+      return;
+    }
+    _focusNode.unfocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_wantsKeyboard) _focusNode.allowKeyboardOnNextFocus();
+      _focusNode.requestFocus();
+    });
+  }
+
+  Future<void> _startRecentMediaLoadIfNeeded() async {
+    if (_recentMediaLoadStarted) return;
+    _recentMediaLoadStarted = true;
+    _recentMediaLoading = true;
+    try {
+      final items = await _recentMediaRepository.loadPreview(
+        page: 0,
+        limit: RecentMediaRepository.defaultLimit,
+      );
+      if (!mounted) return;
+      _recentMediaPage = 1;
+      _recentMediaItems.value = items;
+      _recentMediaExpectedCount.value = items.length;
+      _recentMediaReachedEnd =
+          items.length < RecentMediaRepository.defaultLimit;
+    } catch (e) {
+      DebugLogger.log('[Media] Recent media failed | $e', type: 'ERROR');
+      if (!mounted) return;
+      _recentMediaItems.value = const <RecentMediaItem>[];
+      _recentMediaExpectedCount.value = 0;
+    } finally {
+      _recentMediaLoading = false;
+    }
+  }
+
+  Future<void> _loadMoreRecentMediaIfNeeded() async {
+    if (_recentMediaLoading || _recentMediaReachedEnd) return;
+    _recentMediaLoading = true;
+    try {
+      final items = await _recentMediaRepository.loadPreview(
+        page: _recentMediaPage,
+        limit: RecentMediaRepository.defaultLimit,
+      );
+      if (!mounted) return;
+      if (items.isEmpty) {
+        _recentMediaReachedEnd = true;
+        return;
+      }
+      final merged = <RecentMediaItem>[
+        ..._recentMediaItems.value,
+        ...items,
+      ];
+      _recentMediaPage++;
+      _recentMediaItems.value = merged;
+      _recentMediaExpectedCount.value = merged.length;
+      if (items.length < RecentMediaRepository.defaultLimit) {
+        _recentMediaReachedEnd = true;
+      }
+    } catch (e) {
+      DebugLogger.log('[Media] Recent media load more failed | $e', type: 'ERROR');
+    } finally {
+      _recentMediaLoading = false;
+    }
+  }
+
+  void _openCameraFromAttachmentPanel() {
+    _closeAttachmentPanel();
+    _pickImage(ImageSource.camera);
+  }
+
+  void _openGalleryFromAttachmentPanel() {
+    _closeAttachmentPanel();
+    _pickImage(ImageSource.gallery);
+  }
+
+  void _sendMediaFromAttachmentPanel(RecentMediaItem item) {
+    _closeAttachmentPanel();
+    _sendRecentMedia(item);
+  }
+
+  Future<void> _sendRecentMedia(RecentMediaItem item) async {
+    try {
+      if (item.isVideo) {
+        final path = await item.loadPath();
+        if (!mounted) return;
+        await _openVideoPreparation(path, item.mimeType);
+        return;
+      }
+
+      final bytes = await item.loadBytes();
+      if (!mounted) return;
+      await _sendImageBytes(bytes);
+    } on ImagePrepareException catch (e) {
+      _showHint(e.message);
+    } catch (e) {
+      DebugLogger.log('[Image] Recent media failed | $e', type: 'ERROR');
+      _showHint('Could not open the photo');
+    }
+  }
+
   Future<void> _pickImage(ImageSource source) async {
     if (kIsWeb) return;
     try {
-      // The camera takes a picture. The gallery offers pictures and videos,
-      // the same way WhatsApp does.
+      // Camera opens the OS camera; the Gallery tile opens the OS picker.
       final picked = source == ImageSource.camera
           ? await ImagePicker().pickImage(source: source)
           : await ImagePicker().pickMedia();
       if (picked == null || !mounted) return;
 
-      final videoType = videoMimeTypeFor(picked.path, picked.mimeType);
-      if (videoType != null) {
-        final trimmedPath = await ChatVideoTrimPage.open(context, picked.path);
-        if (trimmedPath == null || !mounted) return;
-        final trimmedType = videoMimeTypeFor(trimmedPath, null) ?? videoType;
-        await _sendPickedVideo(trimmedPath, trimmedType);
+      if (videoMimeTypeFor(picked.path, picked.mimeType) != null) {
+        await _openVideoPreparation(picked.path, picked.mimeType);
         return;
       }
 
       final imageBytes = await picked.readAsBytes();
       if (!mounted) return;
-      final croppedBytes = await ChatImageCropPage.open(context, imageBytes);
-      if (croppedBytes == null || !mounted) return;
-
-      final prepared = await prepareImage(croppedBytes);
-      if (!mounted) return;
-
-      final replyId = _replyingTo?.id;
-      final replyContent = _replyingTo?.plaintext;
-      final replySenderPubkey = _replyingTo?.senderPubkey;
-      if (mounted) setState(() => _replyingTo = null);
-
-      ChatManager.sendImage(
-        image: prepared,
-        receiverPubkey: widget.contact.pubkey,
-        relayManager: widget.relayManager,
-        replyToId: replyId,
-        replyToContent: replyContent,
-        replyToSenderPubkey: replySenderPubkey,
-      ).catchError((Object e) {
-        DebugLogger.log('[Image] Send failed | $e', type: 'ERROR');
-      });
-      Future.delayed(const Duration(milliseconds: 250), () {
-        if (mounted) _maybeAutoScroll(force: true);
-      });
+      await _sendImageBytes(imageBytes);
     } on ImagePrepareException catch (e) {
       _showHint(e.message);
     } catch (e) {
       DebugLogger.log('[Image] Pick failed | $e', type: 'ERROR');
       _showHint('Could not open the photo');
     }
+  }
+
+  Future<void> _openVideoPreparation(String path, String? mimeType) async {
+    final videoType = videoMimeTypeFor(path, mimeType);
+    if (videoType == null) return;
+    final trimmedPath = await ChatVideoTrimPage.open(context, path);
+    if (trimmedPath == null || !mounted) return;
+    final trimmedType = videoMimeTypeFor(trimmedPath, null) ?? videoType;
+    await _sendPickedVideo(trimmedPath, trimmedType);
+  }
+
+  Future<void> _sendImageBytes(Uint8List imageBytes) async {
+    final croppedBytes = await ChatImageCropPage.open(context, imageBytes);
+    if (croppedBytes == null || !mounted) return;
+
+    final prepared = await prepareImage(croppedBytes);
+    if (!mounted) return;
+
+    final replyId = _replyingTo?.id;
+    final replyContent = _replyingTo?.plaintext;
+    final replySenderPubkey = _replyingTo?.senderPubkey;
+    if (mounted) setState(() => _replyingTo = null);
+
+    ChatManager.sendImage(
+      image: prepared,
+      receiverPubkey: widget.contact.pubkey,
+      relayManager: widget.relayManager,
+      replyToId: replyId,
+      replyToContent: replyContent,
+      replyToSenderPubkey: replySenderPubkey,
+    ).catchError((Object e) {
+      DebugLogger.log('[Image] Send failed | $e', type: 'ERROR');
+    });
+    Future.delayed(const Duration(milliseconds: 250), () {
+      if (mounted) _maybeAutoScroll(force: true);
+    });
   }
 
   /// Sends a video picked from the gallery. The length and size are read with
@@ -1306,212 +1540,268 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
           ),
         ],
       ),
-      body: Column(
-        children: [
-          ValueListenableBuilder<CallState>(
-            valueListenable: CallManager.instance.callStateNotifier,
-            builder: (context, callState, _) {
-              if (callState == CallState.idle ||
-                  callState == CallState.ending ||
-                  callState == CallState.error) {
-                return const SizedBox.shrink();
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          return PopScope(
+            canPop: !_isAttachmentPanelOpen && !_isEmojiPanelOpen,
+            onPopInvokedWithResult: (didPop, _) {
+              if (didPop) return;
+              if (_isAttachmentPanelOpen) {
+                if (_attachmentPanelExpanded) {
+                  _collapseAttachmentPanel();
+                } else {
+                  _closeAttachmentPanel();
+                }
+              } else if (_isEmojiPanelOpen) {
+                _closeEmojiPanel();
               }
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: CallFloatingBar(relay: widget.relayManager),
-              );
             },
-          ),
-          Expanded(
-            child: ValueListenableBuilder(
-              // Filtered listenable: only writes to THIS chat rebuild the
-              // room. A plain box listenable would rebuild it for every
-              // message saved anywhere (e.g. a full restore backlog).
-              valueListenable: ChatManager.instance.chatMessagesListenable(chatKey),
-              builder: (context, Box<ChatMessage> box, _) {
-                if (_suppressChatRebuild && _lastChatListWidget != null) {
-                  return _lastChatListWidget!;
-                }
-
-                final List<ChatMessage> messages =
-                    ChatManager.instance.messagesForChatSync(chatKey);
-                messages.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-                _cachedMessages = messages;
-
-                final int newCount = _cachedMessages.length;
-                if (_previousMessageCount >= 0 && newCount > _previousMessageCount) {
-                  final int delta = newCount - _previousMessageCount;
-                  if (!_userIsNearBottom) {
-                    if (_anchoredController.isAttached) {
-                      _isCompensatingScroll = true;
-                      _anchoredController.itemsInsertedAbove(delta);
-
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (mounted) {
-                          _isCompensatingScroll = false;
-                          _handlePositionsChanged();
-                        }
-                      });
-                    }
-                  }
-                }
-                _previousMessageCount = newCount;
-
-                if (_cachedMessages.isEmpty) {
-                  return _lastChatListWidget = _buildEmptyState();
-                }
-
-                return _lastChatListWidget = Stack(
-                  alignment: Alignment.topCenter,
+            child: AnimatedBuilder(
+              animation: _attachmentSheetController,
+              builder: (context, _) {
+                final sheetT = _attachmentSheetController.value;
+                final sheetVisible = _attachmentPanelMounted.value &&
+                    (_attachmentPanelExpanded || sheetT > 0);
+                final expandedHeight = math.min(
+                  _attachmentPanelExpandedHeight,
+                  constraints.maxHeight,
+                );
+                final sheetHeight = math.max(
+                  _attachmentPanelHeight,
+                  _attachmentPanelHeight +
+                      (expandedHeight - _attachmentPanelHeight) * sheetT,
+                );
+                return Stack(
                   children: [
-                    NotificationListener<ScrollNotification>(
-                      onNotification: (notification) {
-                        if (notification is ScrollUpdateNotification ||
-                            notification is ScrollStartNotification) {
-                          _updateFloatingDate();
-                        }
-                        return false;
-                      },
-                      child: AnchoredList.builder(
-                        controller: _anchoredController,
-                        scrollController: _scrollController,
-                        itemCount: _cachedMessages.length,
-                        reverse: true,
-                        physics: const ClampingScrollPhysics(),
-                        padding: const EdgeInsets.symmetric(horizontal: _listSidePadding, vertical: 8),
-                        itemBuilder: (context, index) {
-                          final message = _cachedMessages[index];
-                          double topPadding = 1;
-
-                          if (index < _cachedMessages.length - 1) {
-                            final nextMessage = _cachedMessages[index + 1];
-                            if (message.senderPubkey != nextMessage.senderPubkey) {
-                              topPadding = 8;
+                    Column(
+                      children: [
+                        ValueListenableBuilder<CallState>(
+                          valueListenable: CallManager.instance.callStateNotifier,
+                          builder: (context, callState, _) {
+                            if (callState == CallState.idle ||
+                                callState == CallState.ending ||
+                                callState == CallState.error) {
+                              return const SizedBox.shrink();
                             }
-                          }
-
-                          bool showDateDivider = false;
-                          if (index == _cachedMessages.length - 1) {
-                            showDateDivider = true;
-                          } else {
-                            final nextMessage = _cachedMessages[index + 1];
-                            final date = DateTime.fromMillisecondsSinceEpoch(message.timestamp);
-                            final prevDate = DateTime.fromMillisecondsSinceEpoch(nextMessage.timestamp);
-                            if (date.day != prevDate.day || date.month != prevDate.month || date.year != prevDate.year) {
-                              showDateDivider = true;
-                            }
-                          }
-
-                          return Column(
-                            children: [
-                              if (showDateDivider) _buildDateDivider(_getDateLabel(message.timestamp)),
-                              Padding(
-                                padding: EdgeInsets.only(top: topPadding),
-                                child: MessageHighlight(
-                                  highlighted: _highlightedIds.contains(message.id),
-                                  color: accentColor.withAlpha(56),
-                                  bleed: _listSidePadding,
-                                  bottomInset: MessageBubble.bottomGap(message.reactions.isNotEmpty),
-                                  child: message.senderPubkey == AppSettings.instance.myPubkey
-                                      ? _wrapMyDismissible(message)
-                                      : _wrapTheirDismissible(message),
-                                ),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                    ),
-                    AnimatedOpacity(
-                      duration: const Duration(milliseconds: 200),
-                      opacity: _showFloatingDate ? 1.0 : 0.0,
-                      child: Container(
-                        margin: const EdgeInsets.only(top: 12),
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: ChatmeColors.surfaceOverlay,
-                          borderRadius: BorderRadius.circular(12),
-                          boxShadow: [
-                            BoxShadow(color: Colors.black.withAlpha(25), blurRadius: 4, offset: const Offset(0, 2))
-                          ],
+                            return Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                              child: CallFloatingBar(relay: widget.relayManager),
+                            );
+                          },
                         ),
-                        child: Text(
-                          _floatingDate,
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: ChatmeColors.accentPrimary),
-                        ),
-                      ),
-                    ),
-                    if (_showScrollButton)
-                      Positioned(
-                        bottom: 20,
-                        right: 16,
-                        child: GestureDetector(
-                          onTap: () => _scrollToBottom(),
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              Container(
-                                width: 38,
-                                height: 38,
-                                decoration: BoxDecoration(
-                                  color: ChatmeColors.surfaceOverlay,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: ChatmeColors.borderSubtle,
-                                    width: 0.5,
+                        Expanded(
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              return Stack(
+                                children: [
+                                  ValueListenableBuilder(
+                                    // Filtered listenable: only writes to THIS chat rebuild the
+                                    // room. A plain box listenable would rebuild it for every
+                                    // message saved anywhere (e.g. a full restore backlog).
+                                    valueListenable: ChatManager.instance.chatMessagesListenable(chatKey),
+                                    builder: (context, Box<ChatMessage> box, _) {
+                                      if (_suppressChatRebuild && _lastChatListWidget != null) {
+                                        return _lastChatListWidget!;
+                                      }
+
+                                      final List<ChatMessage> messages =
+                                          ChatManager.instance.messagesForChatSync(chatKey);
+                                      messages.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+                                      _cachedMessages = messages;
+
+                                      final int newCount = _cachedMessages.length;
+                                      if (_previousMessageCount >= 0 && newCount > _previousMessageCount) {
+                                        final int delta = newCount - _previousMessageCount;
+                                        if (!_userIsNearBottom) {
+                                          if (_anchoredController.isAttached) {
+                                            _isCompensatingScroll = true;
+                                            _anchoredController.itemsInsertedAbove(delta);
+
+                                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                                              if (mounted) {
+                                                _isCompensatingScroll = false;
+                                                _handlePositionsChanged();
+                                              }
+                                            });
+                                          }
+                                        }
+                                      }
+                                      _previousMessageCount = newCount;
+
+                                      if (_cachedMessages.isEmpty) {
+                                        return _lastChatListWidget = _buildEmptyState();
+                                      }
+
+                                      return _lastChatListWidget = Stack(
+                                        alignment: Alignment.topCenter,
+                                        children: [
+                                          NotificationListener<ScrollNotification>(
+                                            onNotification: (notification) {
+                                              if (notification is ScrollUpdateNotification ||
+                                                  notification is ScrollStartNotification) {
+                                                _updateFloatingDate();
+                                              }
+                                              return false;
+                                            },
+                                            child: AnchoredList.builder(
+                                              controller: _anchoredController,
+                                              scrollController: _scrollController,
+                                              itemCount: _cachedMessages.length,
+                                              reverse: true,
+                                              physics: const ClampingScrollPhysics(),
+                                              padding: const EdgeInsets.symmetric(horizontal: _listSidePadding, vertical: 8),
+                                              itemBuilder: (context, index) {
+                                                final message = _cachedMessages[index];
+                                                double topPadding = 1;
+
+                                                if (index < _cachedMessages.length - 1) {
+                                                  final nextMessage = _cachedMessages[index + 1];
+                                                  if (message.senderPubkey != nextMessage.senderPubkey) {
+                                                    topPadding = 8;
+                                                  }
+                                                }
+
+                                                bool showDateDivider = false;
+                                                if (index == _cachedMessages.length - 1) {
+                                                  showDateDivider = true;
+                                                } else {
+                                                  final nextMessage = _cachedMessages[index + 1];
+                                                  final date = DateTime.fromMillisecondsSinceEpoch(message.timestamp);
+                                                  final prevDate = DateTime.fromMillisecondsSinceEpoch(nextMessage.timestamp);
+                                                  if (date.day != prevDate.day || date.month != prevDate.month || date.year != prevDate.year) {
+                                                    showDateDivider = true;
+                                                  }
+                                                }
+
+                                                return Column(
+                                                  children: [
+                                                    if (showDateDivider) _buildDateDivider(_getDateLabel(message.timestamp)),
+                                                    Padding(
+                                                      padding: EdgeInsets.only(top: topPadding),
+                                                      child: MessageHighlight(
+                                                        highlighted: _highlightedIds.contains(message.id),
+                                                        color: accentColor.withAlpha(56),
+                                                        bleed: _listSidePadding,
+                                                        bottomInset: MessageBubble.bottomGap(message.reactions.isNotEmpty),
+                                                        child: message.senderPubkey == AppSettings.instance.myPubkey
+                                                            ? _wrapMyDismissible(message)
+                                                            : _wrapTheirDismissible(message),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                );
+                                              },
+                                            ),
+                                          ),
+                                          AnimatedOpacity(
+                                            duration: const Duration(milliseconds: 200),
+                                            opacity: _showFloatingDate ? 1.0 : 0.0,
+                                            child: Container(
+                                              margin: const EdgeInsets.only(top: 12),
+                                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                              decoration: BoxDecoration(
+                                                color: ChatmeColors.surfaceOverlay,
+                                                borderRadius: BorderRadius.circular(12),
+                                                boxShadow: [
+                                                  BoxShadow(color: Colors.black.withAlpha(25), blurRadius: 4, offset: const Offset(0, 2))
+                                                ],
+                                              ),
+                                              child: Text(
+                                                _floatingDate,
+                                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: ChatmeColors.accentPrimary),
+                                              ),
+                                            ),
+                                          ),
+                                          if (_showScrollButton)
+                                            Positioned(
+                                              bottom: 20,
+                                              right: 16,
+                                              child: GestureDetector(
+                                                onTap: () => _scrollToBottom(),
+                                                child: Stack(
+                                                  clipBehavior: Clip.none,
+                                                  children: [
+                                                    Container(
+                                                      width: 38,
+                                                      height: 38,
+                                                      decoration: BoxDecoration(
+                                                        color: ChatmeColors.surfaceOverlay,
+                                                        shape: BoxShape.circle,
+                                                        border: Border.all(
+                                                          color: ChatmeColors.borderSubtle,
+                                                          width: 0.5,
+                                                        ),
+                                                        boxShadow: [
+                                                          BoxShadow(
+                                                            color: Colors.black.withAlpha(20),
+                                                            blurRadius: 4,
+                                                            offset: const Offset(0, 2),
+                                                          )
+                                                        ],
+                                                      ),
+                                                      child: const Icon(
+                                                        Icons.keyboard_arrow_down_rounded,
+                                                        color: ChatmeColors.textSecondary,
+                                                        size: 24,
+                                                      ),
+                                                    ),
+                                                    if (_newMessagesCount > 0)
+                                                      Positioned(
+                                                        right: -2,
+                                                        top: -2,
+                                                        child: Container(
+                                                          padding: const EdgeInsets.all(4),
+                                                          constraints: const BoxConstraints(
+                                                            minWidth: 20,
+                                                            minHeight: 20,
+                                                          ),
+                                                          decoration: const BoxDecoration(
+                                                            color: Colors.red,
+                                                            shape: BoxShape.circle,
+                                                          ),
+                                                          child: Center(
+                                                            child: Text(
+                                                              _newMessagesCount > 99 ? '99+' : '$_newMessagesCount',
+                                                              style: const TextStyle(
+                                                                color: Colors.white,
+                                                                fontSize: 10,
+                                                                fontWeight: FontWeight.bold,
+                                                              ),
+                                                              textAlign: TextAlign.center,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      );
+                                    },
                                   ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withAlpha(20),
-                                      blurRadius: 4,
-                                      offset: const Offset(0, 2),
-                                    )
-                                  ],
-                                ),
-                                child: const Icon(
-                                  Icons.keyboard_arrow_down_rounded,
-                                  color: ChatmeColors.textSecondary,
-                                  size: 24,
-                                ),
-                              ),
-                              if (_newMessagesCount > 0)
-                                Positioned(
-                                  right: -2,
-                                  top: -2,
-                                  child: Container(
-                                    padding: const EdgeInsets.all(4),
-                                    constraints: const BoxConstraints(
-                                      minWidth: 20,
-                                      minHeight: 20,
-                                    ),
-                                    decoration: const BoxDecoration(
-                                      color: Colors.red,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: Center(
-                                      child: Text(
-                                        _newMessagesCount > 99 ? '99+' : '$_newMessagesCount',
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                        textAlign: TextAlign.center,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
+                                ],
+                              );
+                            },
                           ),
                         ),
+                        _buildComposerDock(),
+                      ],
+                    ),
+                    if (sheetVisible)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: sheetHeight,
+                        child: _buildExpandedAttachmentSheet(sheetT),
                       ),
                   ],
                 );
               },
             ),
-          ),
-          _buildComposerDock(),
-        ],
+          );
+        },
       ),
     );
   }
@@ -1542,52 +1832,107 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     );
   }
 
+  Widget _buildExpandedAttachmentSheet(double sheetProgress) {
+    return ChatMediaAttachmentPanel(
+      items: _recentMediaItems,
+      expectedCount: _recentMediaExpectedCount,
+      scrollController: _recentMediaScrollController,
+      expanded: true,
+      sheetProgress: sheetProgress,
+      onExpand: _expandAttachmentPanel,
+      onCollapse: _collapseAttachmentPanel,
+      onCamera: _openCameraFromAttachmentPanel,
+      onGallery: _openGalleryFromAttachmentPanel,
+      onLoadMore: _loadMoreRecentMediaIfNeeded,
+      onMedia: _sendMediaFromAttachmentPanel,
+    );
+  }
+
   Widget _buildComposerDock() {
     // Built here, once per setState, so the keyboard animation only rebuilds
     // the small builder below and reuses these same widgets.
     final composer = _buildFloatingInputBar();
 
     return AnimatedBuilder(
-      animation: Listenable.merge([_emojiRevealController, _emojiPanelMounted]),
+      animation: Listenable.merge(<Listenable>[
+        _emojiRevealController,
+        _emojiPanelMounted,
+        _attachmentPanelMounted,
+        _attachmentSheetController,
+      ]),
       builder: (context, _) {
-        final panelMounted = _emojiPanelMounted.value;
+        final emojiMounted = _emojiPanelMounted.value;
+        final attachmentMounted = _attachmentPanelMounted.value;
         final keyboard = MediaQuery.viewInsetsOf(context).bottom;
         final safeBottom = MediaQuery.viewPaddingOf(context).bottom;
         final panelHeight = _emojiPanelHeight;
-        final panelSpace = panelMounted ? panelHeight * _emojiRevealController.value : 0.0;
+        final sheetActive = attachmentMounted &&
+            (_attachmentPanelExpanded || _attachmentSheetController.value > 0);
 
-        // One reserved area for both keyboard and emoji panel. Whichever is
-        // taller wins, so swapping between them never moves the composer.
-        final reserved = math.max(keyboard, math.max(safeBottom, panelSpace));
+        // Both panels open at the same compact height. The reveal animation
+        // only fades the emoji content; it never resizes this reserved area,
+        // so switching attach <-> emoji keeps the composer exactly in place.
+        final panelMounted = emojiMounted || attachmentMounted;
+        final dockSpace = panelMounted
+            ? math.max(_emojiPanelHeight, _attachmentPanelHeight)
+            : 0.0;
+        // While a panel is mounted, the keyboard must not resize the dock:
+        // that is what makes the composer step up and down on panel swaps.
+        final reserved = panelMounted
+            ? math.max(safeBottom, dockSpace)
+            : math.max(keyboard, safeBottom);
 
-        return PopScope(
-          canPop: !(panelMounted && _isEmojiPanelOpen),
-          onPopInvokedWithResult: (didPop, _) {
-            if (!didPop && _isEmojiPanelOpen) _closeEmojiPanel();
-          },
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              composer,
-              SizedBox(
-                height: reserved,
-                child: !panelMounted
-                    ? null
-                    : Stack(
-                        clipBehavior: Clip.hardEdge,
-                        children: [
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            height: panelHeight,
-                            child: _emojiPanelFor(safeBottom),
-                          ),
-                        ],
-                      ),
-              ),
-            ],
-          ),
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            composer,
+            SizedBox(
+              height: reserved,
+              child: sheetActive
+                  ? const ColoredBox(color: ChatmeColors.surfaceRaised)
+                  : attachmentMounted
+                      ? Stack(
+                          clipBehavior: Clip.hardEdge,
+                          children: [
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              height: _attachmentPanelHeight,
+                              child: ChatMediaAttachmentPanel(
+                                items: _recentMediaItems,
+                                expectedCount: _recentMediaExpectedCount,
+                                scrollController: _recentMediaScrollController,
+                                bottomInset: safeBottom,
+                                onExpand: _expandAttachmentPanel,
+                                onCollapse: _collapseAttachmentPanel,
+                                onCamera: _openCameraFromAttachmentPanel,
+                                onGallery: _openGalleryFromAttachmentPanel,
+                                onLoadMore: _loadMoreRecentMediaIfNeeded,
+                                onMedia: _sendMediaFromAttachmentPanel,
+                              ),
+                            ),
+                          ],
+                        )
+                      : !emojiMounted
+                          ? null
+                          : Stack(
+                              clipBehavior: Clip.hardEdge,
+                              children: [
+                                Positioned(
+                                  left: 0,
+                                  right: 0,
+                                  bottom: 0,
+                                  height: panelHeight,
+                                  child: FadeTransition(
+                                    opacity: _emojiRevealController,
+                                    child: _emojiPanelFor(safeBottom),
+                                  ),
+                                ),
+                              ],
+                            ),
+            ),
+          ],
         );
       },
     );
@@ -1611,56 +1956,55 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     const accentColor = ChatmeColors.accentPrimary;
     const panelBg = ChatmeColors.surfaceRaised;
     const iconColor = ChatmeColors.textMuted;
-    const dividerColor = ChatmeColors.dividerSubtle;
 
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: panelBg,
-        border: Border(top: BorderSide(color: dividerColor, width: 0.5)),
-      ),
-      child: Column(
-        children: [
-          Expanded(
-            child: emoji.EmojiPicker(
-              textEditingController: _messageController,
-              config: const emoji.Config(
-                height: null,
-                emojiViewConfig: emoji.EmojiViewConfig(
-                  columns: 8,
-                  emojiSizeMax: 28,
-                  backgroundColor: panelBg,
-                  verticalSpacing: 2,
-                  horizontalSpacing: 2,
-                  gridPadding: EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 6,
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+      child: DecoratedBox(
+        decoration: const BoxDecoration(color: panelBg),
+        child: Column(
+          children: [
+            Expanded(
+              child: emoji.EmojiPicker(
+                textEditingController: _messageController,
+                config: const emoji.Config(
+                  height: null,
+                  emojiViewConfig: emoji.EmojiViewConfig(
+                    columns: 8,
+                    emojiSizeMax: 28,
+                    backgroundColor: panelBg,
+                    verticalSpacing: 2,
+                    horizontalSpacing: 2,
+                    gridPadding: EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 6,
+                    ),
+                    noRecents: Text(
+                      'No recent emoji',
+                      style: TextStyle(fontSize: 13, color: Color(0xFF9E9E9E)),
+                    ),
                   ),
-                  noRecents: Text(
-                    'No recent emoji',
-                    style: TextStyle(fontSize: 13, color: Color(0xFF9E9E9E)),
+                  categoryViewConfig: emoji.CategoryViewConfig(
+                    initCategory: emoji.Category.SMILEYS,
+                    backgroundColor: panelBg,
+                    iconColor: iconColor,
+                    iconColorSelected: accentColor,
+                    indicatorColor: accentColor,
+                    backspaceColor: accentColor,
+                    dividerColor: Colors.transparent,
                   ),
-                ),
-                categoryViewConfig: emoji.CategoryViewConfig(
-                  initCategory: emoji.Category.SMILEYS,
-                  backgroundColor: panelBg,
-                  iconColor: iconColor,
-                  iconColorSelected: accentColor,
-                  indicatorColor: accentColor,
-                  backspaceColor: accentColor,
-                  dividerColor: Colors.transparent,
-                ),
-                bottomActionBarConfig: emoji.BottomActionBarConfig(
-                  backgroundColor: panelBg,
-                  buttonColor: Colors.transparent,
-                  buttonIconColor: iconColor,
-                  showSearchViewButton: false,
-                  showBackspaceButton: true,
+                  bottomActionBarConfig: emoji.BottomActionBarConfig(
+                    backgroundColor: panelBg,
+                    buttonColor: Colors.transparent,
+                    buttonIconColor: iconColor,
+                    showSearchViewButton: false,
+                    showBackspaceButton: true,
+                  ),
                 ),
               ),
             ),
-          ),
-          SizedBox(height: safeBottom),
-        ],
+            SizedBox(height: safeBottom),
+          ],
+        ),
       ),
     );
   }
@@ -1758,6 +2102,10 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
                         controller: _messageController,
                         focusNode: _focusNode,
                         onTap: () {
+                          if (_isAttachmentPanelOpen) {
+                            _openKeyboardFromAttachmentPanel();
+                            return;
+                          }
                           _wantsKeyboard = true;
                           if (!_focusNode.hasFocus) {
                             _focusNode.allowKeyboardOnNextFocus();
@@ -1814,29 +2162,22 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
                                     width: 40,
                                     height: 40,
                                     child: Center(
-                                      child: ChatmeMenuButton<ImageSource>(
-                                        requestFocus: false,
-                                        offset: const Offset(0, -90),
-                                        color: inputBgColor,
-                                        textColor: inputTextColor,
-                                        icon: const Icon(
-                                          Remix.attachment_line,
-                                          size: 24,
-                                          color: ChatmeColors.textSecondary,
+                                      child: Material(
+                                        type: MaterialType.transparency,
+                                        shape: const CircleBorder(),
+                                        clipBehavior: Clip.antiAlias,
+                                        child: InkResponse(
+                                          onTap: _isSending ? null : _toggleAttachmentPanel,
+                                          containedInkWell: true,
+                                          highlightShape: BoxShape.circle,
+                                          child: const Center(
+                                            child: Icon(
+                                              Remix.attachment_line,
+                                              size: 24,
+                                              color: ChatmeColors.textSecondary,
+                                            ),
+                                          ),
                                         ),
-                                        onSelected: _pickImage,
-                                        entries: const [
-                                          ChatmeMenuEntry(
-                                            value: ImageSource.camera,
-                                            icon: Icons.photo_camera_outlined,
-                                            label: 'Camera',
-                                          ),
-                                          ChatmeMenuEntry(
-                                            value: ImageSource.gallery,
-                                            icon: Icons.photo_library_outlined,
-                                            label: 'Gallery',
-                                          ),
-                                        ],
                                       ),
                                     ),
                                   ),

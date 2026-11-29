@@ -44,5 +44,6 @@ void main() {
     expect(allText, contains('best effort'));
     expect(allText, contains('not been independently audited'));
     expect(allText, contains('private key or recovery phrase'));
+    expect(allText, contains('reads the device photo library only to show recent'));
   });
 }

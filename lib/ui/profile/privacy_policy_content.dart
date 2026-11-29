@@ -71,6 +71,9 @@ class PrivacyPolicyContent {
             'fresh AES-GCM key before upload to a Blossom file server. The '
             'decryption key travels inside the encrypted message, not to the '
             'file server in plaintext.',
+        'With your permission, Chatme reads the device photo library only to '
+            'show recent photos and videos in the composer. Chatme does not '
+            'upload those files unless you choose one and send it.',
         'Stories are a Chatme prototype. They are encrypted, sent to your '
             'saved Chatme contacts and your own account, and hidden locally '
             'after 24 hours. When someone views your story, their app may send '

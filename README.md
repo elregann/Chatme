@@ -186,7 +186,7 @@ flutter run
 - Messaging and calls work over public Nostr relays.
 - Push notifications while the app is closed, and Global ID, need your own Firebase project (`google-services.json` in `android/app/`) and notification Worker.
 - Voice calls across restrictive networks need a TURN server of your own.
-- Voice notes, pictures and videos upload to public Blossom servers and need no setup. Those servers set their own rules, so the defaults may change, and you can pick your own in the app. The app asks for microphone permission to record and camera permission to scan QR codes.
+- Voice notes, pictures and videos upload to public Blossom servers and need no setup. Those servers set their own rules, so the defaults may change, and you can pick your own in the app. The app asks for microphone permission to record and camera permission to scan QR codes. With your permission, it also reads the device photo library only to show recent photos and videos in the composer; nothing is uploaded unless you choose to send it.
 - Release builds rely on `android/app/proguard-rules.pro` and `android/app/src/main/res/raw/keep.xml`. Keep them, or notifications will break.
 - Never commit secrets, API keys, or TURN credentials to a public repository.
 
