@@ -23,7 +23,6 @@ import 'services/profile_meta_store.dart';
 import 'story/story_manager.dart';
 import 'notification_handler.dart';
 import 'services/network_manager.dart';
-import 'services/background_service.dart';
 import 'core/theme/chatme_buttons.dart';
 import 'core/theme/chatme_colors.dart';
 import 'core/utils/debug_logger.dart';
@@ -246,8 +245,6 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
       _applyPendingDeclines();
 
       try {
-        await BackgroundService.initialize();
-        await BackgroundService.registerReconnectTask();
         await ChatManager.instance.cleanupTempMessages();
       } catch (e) {
         DebugLogger.log('[Startup] Deferred init failed | $e', type: 'ERROR');
