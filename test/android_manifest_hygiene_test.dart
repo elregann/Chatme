@@ -1,0 +1,31 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+
+  test('FCM default notification channel matches the channel created by the app', () {
+    final chatHandler = File('lib/chat_notification_handler.dart').readAsStringSync();
+    final match = RegExp(
+      r"static const String channelId = '([^']+)';",
+    ).firstMatch(chatHandler);
+
+    expect(match, isNotNull);
+    final channelId = match!.group(1);
+
+    expect(manifest, contains('android:name="com.google.firebase.messaging.default_notification_channel_id"'));
+    expect(manifest, contains('android:value="$channelId"'));
+  });
+
+  test('manifest does not request unused boot or keyguard permissions', () {
+    expect(manifest.contains('android.permission.RECEIVE_BOOT_COMPLETED'), isFalse);
+    expect(manifest.contains('android.permission.DISABLE_KEYGUARD'), isFalse);
+  });
+
+  test('manifest keeps the intentional incoming-call screen flags', () {
+    expect(manifest.contains('android.permission.USE_FULL_SCREEN_INTENT'), isTrue);
+    expect(manifest.contains('android:showWhenLocked="true"'), isTrue);
+    expect(manifest.contains('android:turnScreenOn="true"'), isTrue);
+  });
+}
