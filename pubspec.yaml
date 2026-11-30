@@ -2,7 +2,7 @@ name: chatme
 description: "Chat App with Nostr"
 publish_to: 'none'
 
-version: 2.26.1+101
+version: 2.26.2+102
 environment:
   sdk: '>=3.4.4 <4.0.0'
 
@@ -41,7 +41,6 @@ dependencies:
   url_launcher: ^6.3.0
   bech32: ^0.2.1
   remixicon: ^4.9.2
-  workmanager: ^0.9.0
   connectivity_plus: ^6.0.0
   image_picker: ^1.2.2
   gal: ^2.3.1

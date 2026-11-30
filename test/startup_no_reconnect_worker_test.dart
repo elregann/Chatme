@@ -11,4 +11,16 @@ void main() {
     expect(mainSource.contains('registerReconnectTask'), isFalse);
     expect(File('lib/services/background_service.dart').existsSync(), isFalse);
   });
+
+  test('startup does not depend on the workmanager plugin', () {
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    final lock = File('pubspec.lock').readAsStringSync();
+    final macosRegistrant = File(
+      'macos/Flutter/GeneratedPluginRegistrant.swift',
+    ).readAsStringSync();
+
+    expect(RegExp(r'^\s*workmanager:', multiLine: true).hasMatch(pubspec), isFalse);
+    expect(lock.contains('workmanager'), isFalse);
+    expect(macosRegistrant.contains('WorkmanagerPlugin'), isFalse);
+  });
 }

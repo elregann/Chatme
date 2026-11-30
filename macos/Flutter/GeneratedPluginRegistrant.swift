@@ -28,7 +28,6 @@ import video_player_avfoundation
 import video_trimmer
 import wakelock_plus
 import webview_flutter_wkwebview
-import workmanager_apple
 
 func RegisterGeneratedPlugins(registry: FlutterPluginRegistry) {
   AudioSessionPlugin.register(with: registry.registrar(forPlugin: "AudioSessionPlugin"))
@@ -54,5 +53,4 @@ func RegisterGeneratedPlugins(registry: FlutterPluginRegistry) {
   VideoTrimmerNativePlugin.register(with: registry.registrar(forPlugin: "VideoTrimmerNativePlugin"))
   WakelockPlusMacosPlugin.register(with: registry.registrar(forPlugin: "WakelockPlusMacosPlugin"))
   WebViewFlutterPlugin.register(with: registry.registrar(forPlugin: "WebViewFlutterPlugin"))
-  WorkmanagerPlugin.register(with: registry.registrar(forPlugin: "WorkmanagerPlugin"))
 }
