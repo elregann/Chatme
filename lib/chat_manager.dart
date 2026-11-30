@@ -391,12 +391,15 @@ class ChatManager {
     required String direction,
     required int durationSeconds,
     required int timestampMs,
+    String? messageId,
     bool notify = true,
   }) async {
     if (myPubkey.isEmpty || peerPubkey.isEmpty) return null;
 
     final chatKey = getChatKey(myPubkey, peerPubkey);
-    final id = 'call_$timestampMs';
+    final id = (messageId != null && messageId.isNotEmpty)
+        ? messageId
+        : 'call_$timestampMs';
     final content = '[CALL]:$direction:voice:duration:$durationSeconds';
     final isIncoming = direction == 'incoming' || direction == 'missed';
 
@@ -461,6 +464,12 @@ class ChatManager {
 
       // Missed calls get a clean label instead of the raw payload.
       final notifBody = isMissedCall ? 'Missed Call' : message.plaintext;
+
+      // The local teardown may be the first writer. Claim the same flag used by
+      // the FCM `call_cancel` handler so the push cannot add a second line.
+      if (isMissedCall) {
+        await settingsBox.put('notified_$dedupKey', true);
+      }
 
       NotificationHandler.showChatNotification(
         senderPubkey: message.senderPubkey,

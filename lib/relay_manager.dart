@@ -22,6 +22,7 @@ import 'core/crypto/nip17_isolate.dart';
 import 'core/crypto/nip17_file.dart';
 import 'core/crypto/nostr_protocol.dart';
 import 'core/utils/bio_text.dart';
+import 'core/utils/call_signal_push_id.dart';
 import 'core/utils/debug_logger.dart';
 import 'core/utils/shortcut_helper.dart';
 import 'core/utils/sync_gate.dart';
@@ -1100,6 +1101,7 @@ class RelayManager {
 
         final cm = CallManager.instance;
         cm.currentCallDirection = CallType.incoming;
+        cm.pendingMissedCallId = null;
 
         final nowMs = DateTime.now().millisecondsSinceEpoch;
         final bool answeredFromNotification =
@@ -1169,6 +1171,11 @@ class RelayManager {
       } else if (signalData['type'] == 'candidate') {
         CallManager.instance.addCandidate(signalData['data']);
       } else if (signalData['type'] == 'hangup') {
+        final signalEventId = event['id']?.toString() ?? '';
+        if (signalEventId.isNotEmpty) {
+          CallManager.instance.pendingMissedCallId =
+              CallSignalPushId.cancel(signalEventId);
+        }
         CallManager.instance.pendingIncoming = null;
         NotificationHandler.cancelIncomingCall();
         CallManager.instance.stopCall();
@@ -2310,7 +2317,7 @@ class RelayManager {
         _triggerCloudflareNotification(
           receiverPubkey: recipientPubkey,
           senderPubkey: myPubkey,
-          eventId: 'call_${DateTime.now().millisecondsSinceEpoch}',
+          eventId: CallSignalPushId.offer(wrapped.rumorId),
           senderName: callerName,
           ciphertext: '',
           ephemeralPubkey: '',
@@ -2326,7 +2333,7 @@ class RelayManager {
         _triggerCloudflareNotification(
           receiverPubkey: recipientPubkey,
           senderPubkey: myPubkey,
-          eventId: 'cancel_${DateTime.now().millisecondsSinceEpoch}',
+          eventId: CallSignalPushId.cancel(wrapped.rumorId),
           senderName: currentSenderName(),
           ciphertext: '',
           ephemeralPubkey: '',

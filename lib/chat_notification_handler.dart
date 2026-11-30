@@ -59,8 +59,15 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     ));
     await cancelPlugin.cancel(CallNotificationHandler.incomingCallNotificationId);
 
-    // Leave a note: the app saves the missed call the next
-    // time it opens. This isolate never writes to Hive.
+    // Same contract as a chat push: one flag per event id. A local relay
+    // teardown consumes it, so the two paths cannot show two Missed Call rows.
+    final settingsBox = await Hive.openBox('settings');
+    if (settingsBox.get('notified_$eventId', defaultValue: false) == true) {
+      return;
+    }
+    await settingsBox.put('notified_$eventId', true);
+
+    // Leave a note: the app saves the missed call the next time it opens.
     await BgInbox.recordMissedCall(senderPubkey);
 
     // Show "Missed Call" like a chat notification (same style, avatar and name).
@@ -216,31 +223,40 @@ class ChatNotificationHandler {
     // The ringing notification and the relay signal own the live call path.
     if (fcmType == 'call') return;
 
+    // A cancel always dismisses the ringing notification, even when the local
+    // teardown already claimed the dedup flag.
+    if (fcmType == 'call_cancel') {
+      try {
+        await plugin.cancel(CallNotificationHandler.incomingCallNotificationId);
+      } catch (_) {}
+
+      final bool alreadyNotified;
+      if (eventId.isEmpty) {
+        alreadyNotified = false;
+      } else {
+        final settingsBox = Hive.box('settings');
+        alreadyNotified = settingsBox.get('notified_$eventId') == true;
+        if (!alreadyNotified) {
+          await settingsBox.put('notified_$eventId', true);
+        }
+      }
+      if (alreadyNotified) return;
+
+      // The background isolate records this note, but it is not invoked while
+      // the app is foregrounded. Keep the same fallback here so the room bubble
+      // can still be rebuilt if the relay hangup signal is missed.
+      if (senderPubkey.isNotEmpty) {
+        await BgInbox.recordMissedCall(senderPubkey);
+      }
+      return;
+    }
+
     if (eventId.isNotEmpty) {
       try {
         if (Hive.box('settings').get('notified_$eventId') == true) {
           return;
         }
       } catch (_) {}
-    }
-
-    // The background isolate records this note, but it is not invoked while
-    // the app is foregrounded. Keep the same fallback here so the room bubble
-    // can still be rebuilt if the relay hangup signal is missed.
-    if (fcmType == 'call_cancel') {
-      // A hangup is handled right here, so it still owns the dedup flag.
-      if (eventId.isNotEmpty) {
-        try {
-          await Hive.box('settings').put('notified_$eventId', true);
-        } catch (_) {}
-      }
-      try {
-        await plugin.cancel(CallNotificationHandler.incomingCallNotificationId);
-      } catch (_) {}
-      if (senderPubkey.isNotEmpty) {
-        await BgInbox.recordMissedCall(senderPubkey);
-      }
-      return;
     }
 
     // The FCM event id is a fresh Gift Wrap id on every retry; the Rumor id

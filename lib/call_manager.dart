@@ -124,6 +124,10 @@ class CallManager {
   /// Set when an offer arrives and cleared when answered, declined or hung up.
   PendingIncomingCall? pendingIncoming;
 
+  /// The push id of the remote hangup, so the local missed-call bubble and the
+  /// FCM `call_cancel` notification claim the same dedup flag.
+  String? pendingMissedCallId;
+
   /// Set when Answer was tapped before the offer arrived (cold start).
   String? autoAnswerPubkey;
   int autoAnswerAtMs = 0;
@@ -1292,12 +1296,15 @@ class CallManager {
         }
 
         final nowMs = DateTime.now().millisecondsSinceEpoch;
+        final bubbleId = pendingMissedCallId;
+        pendingMissedCallId = null;
         final bubbleKey = await ChatManager.instance.saveCallBubble(
           myPubkey: AppSettings.instance.myPubkey,
           peerPubkey: peerPubkey,
           direction: directionStr,
           durationSeconds: duration,
           timestampMs: nowMs,
+          messageId: bubbleId,
         );
 
         if (bubbleKey == null) {
