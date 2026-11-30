@@ -12,7 +12,6 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.StatFs
 import android.provider.Settings
-import androidx.work.WorkManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -250,11 +249,5 @@ class MainActivity: FlutterActivity() {
 
         // Restyles the active-call notification with Android's CallStyle on 12+.
         OngoingCallStyleChannel.register(flutterEngine, applicationContext)
-
-        // The legacy reconnect worker used to start MainActivity, which brought
-        // Chatme to the foreground without a user tap. Cancel any instance left
-        // over from an older install; reconnect now happens on normal resume.
-        WorkManager.getInstance(applicationContext)
-            .cancelUniqueWork("nostr_reconnect")
     }
 }
