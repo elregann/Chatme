@@ -383,23 +383,4 @@ class NotificationHandler {
     if (kIsWeb) return;
     await CallNotificationHandler.stopOngoingCall(_plugin);
   }
-
-  /// Simple notification for calls / non-chat events.
-  static Future<void> showNotification({
-    required int id,
-    required String title,
-    required String body,
-    String? payload,
-  }) async {
-    await CallNotificationHandler.showNotification(
-      id: id,
-      title: title,
-      body: body,
-      payload: payload,
-      plugin: _plugin,
-      channelId: _channelId,
-      channelName: _channelName,
-      channelDescription: _channelDescription,
-    );
-  }
 }
