@@ -68,7 +68,7 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     await settingsBox.put('notified_$eventId', true);
 
     // Leave a note: the app saves the missed call the next time it opens.
-    await BgInbox.recordMissedCall(senderPubkey);
+    await BgInbox.recordMissedCall(senderPubkey, eventId: eventId);
 
     // Show "Missed Call" like a chat notification (same style, avatar and name).
     await ChatNotificationHandler.showChatNotification(
@@ -245,8 +245,8 @@ class ChatNotificationHandler {
       // The background isolate records this note, but it is not invoked while
       // the app is foregrounded. Keep the same fallback here so the room bubble
       // can still be rebuilt if the relay hangup signal is missed.
-      if (senderPubkey.isNotEmpty) {
-        await BgInbox.recordMissedCall(senderPubkey);
+      if (senderPubkey.isNotEmpty && eventId.isNotEmpty) {
+        await BgInbox.recordMissedCall(senderPubkey, eventId: eventId);
       }
       return;
     }

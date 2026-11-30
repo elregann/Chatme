@@ -20,6 +20,22 @@ typedef PendingGiftWrap = ({
   int writtenAtMs,
 });
 
+/// One unanswered call recorded while the app was closed.
+///
+/// [eventId] is the shared `cancel_<rumorId>` id. It is empty only for a note
+/// written by an older build, which still has to be read after an upgrade.
+class MissedCallNote {
+  final String peerPubkey;
+  final String eventId;
+  final int timestampMs;
+
+  const MissedCallNote({
+    required this.peerPubkey,
+    required this.eventId,
+    required this.timestampMs,
+  });
+}
+
 class BgInbox {
   /// Tests point this at a temporary folder instead of the app folder.
   @visibleForTesting
@@ -204,29 +220,62 @@ class BgInbox {
   }
 
   /// Note that a call from [peer] went unanswered while the app was closed.
-  static Future<void> recordMissedCall(String peer) async {
+  ///
+  /// The push id is stored with the note so startup can match it to the bubble
+  /// written by the relay teardown instead of relying on a time window.
+  static Future<void> recordMissedCall(
+    String peer, {
+    required String eventId,
+  }) async {
+    final name = _markerName(
+      'm',
+      peer,
+      '${DateTime.now().millisecondsSinceEpoch}_$eventId',
+    );
+    if (name == null) return;
     final dir = await _dir();
-    await File('${dir.path}/m_${peer}_${DateTime.now().millisecondsSinceEpoch}')
-        .create();
+    await File('${dir.path}/$name').create();
   }
 
-  /// Returns (peer, time in ms) for every missed-call note and removes them.
-  static Future<List<MapEntry<String, int>>> takeMissedCalls() async {
+  /// Returns every missed-call note and removes them.
+  static Future<List<MissedCallNote>> takeMissedCalls() async {
     final dir = await _dir();
-    final result = <MapEntry<String, int>>[];
+    final result = <MissedCallNote>[];
     await for (final entity in dir.list()) {
       if (entity is! File) continue;
       final name = entity.uri.pathSegments.last;
       if (!name.startsWith('m_')) continue;
+
       final rest = name.substring(2);
-      final sep = rest.lastIndexOf('_');
-      if (sep <= 0) continue;
-      final ts = int.tryParse(rest.substring(sep + 1)) ?? 0;
-      result.add(MapEntry(rest.substring(0, sep), ts));
+      final peerSep = rest.indexOf('_');
+      if (peerSep <= 0) continue;
+      final peer = rest.substring(0, peerSep);
+      final tail = rest.substring(peerSep + 1);
+
+      // New: m_<peer>_<timestamp>_<eventId>. The id itself may contain '_'.
+      // Old:  m_<peer>_<timestamp> (kept readable after an upgrade).
+      final idSep = tail.indexOf('_');
+      final int timestampMs;
+      final String eventId;
+      if (idSep <= 0) {
+        timestampMs = int.tryParse(tail) ?? 0;
+        eventId = '';
+      } else {
+        timestampMs = int.tryParse(tail.substring(0, idSep)) ?? 0;
+        eventId = tail.substring(idSep + 1);
+      }
+      if (peer.isEmpty || timestampMs <= 0) continue;
+
+      result.add(MissedCallNote(
+        peerPubkey: peer,
+        eventId: eventId,
+        timestampMs: timestampMs,
+      ));
       try {
         await entity.delete();
       } catch (_) {}
     }
+    result.sort((a, b) => a.timestampMs.compareTo(b.timestampMs));
     return result;
   }
 

@@ -67,6 +67,24 @@ bool shouldMuteHandoffUnread({
 }) =>
     isFromMe || currentlyOpen || syncActive || !wasNew || alreadyRead;
 
+/// True when the relay already saved the missed-call bubble this note describes.
+///
+/// New notes carry the shared `cancel_<rumorId>` id, so the match is exact.
+/// Only notes left by an older build fall back to their timestamp.
+bool shouldSkipMissedCallNote({
+  required String peerPubkey,
+  required String eventId,
+  required int timestampMs,
+  required Iterable<ChatMessage> messages,
+}) {
+  return messages.any((msg) {
+    if (msg.senderPubkey != peerPubkey) return false;
+    if (!msg.plaintext.startsWith('[CALL]:missed:')) return false;
+    if (eventId.isNotEmpty) return msg.id == eventId;
+    return (msg.timestamp - timestampMs).abs() < 60000;
+  });
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -686,9 +704,9 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
 
       // 2) Calls that went unanswered (caller cancelled or timed out).
       final missed = await BgInbox.takeMissedCalls();
-      for (final m in missed) {
-        final peer = m.key;
-        final ts = m.value;
+      for (final note in missed) {
+        final peer = note.peerPubkey;
+        final ts = note.timestampMs;
 
         // Mark the call as handled first: the relay will replay its old
         // offer/hangup signals, and those must not ring or log again.
@@ -701,14 +719,22 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
         // The app already recorded this missed call through the relay.
         if (myPubkey.isNotEmpty) {
           final existing = await ChatManager.instance.getMessages(peer);
-          final alreadyLogged = existing.any((msg) =>
-          msg.senderPubkey == peer &&
-              msg.plaintext.startsWith('[CALL]:missed:') &&
-              (msg.timestamp - ts).abs() < 60000);
-          if (alreadyLogged) continue;
+          if (shouldSkipMissedCallNote(
+            peerPubkey: peer,
+            eventId: note.eventId,
+            timestampMs: ts,
+            messages: existing,
+          )) {
+            continue;
+          }
         }
 
-        await _saveCallRecord(peer, ts, 'missed');
+        await _saveCallRecord(
+          peer,
+          ts,
+          'missed',
+          eventId: note.eventId.isEmpty ? null : note.eventId,
+        );
       }
 
       // 3) Replies sent from a notification: refresh the chat list preview.
@@ -748,9 +774,17 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
   }
 
   /// Saves a call record in the Calls tab and in the chat room.
-  Future<void> _saveCallRecord(String peer, int ts, String direction) async {
+  Future<void> _saveCallRecord(
+    String peer,
+    int ts,
+    String direction, {
+    String? eventId,
+  }) async {
     final contact = Hive.box<Contact>('contacts').get(peer);
     final name = contact?.displayName ?? AppSettings.formatDisplayName(peer);
+    final recordId = (eventId != null && eventId.isNotEmpty)
+        ? eventId
+        : ts.toString();
 
     final bubbleKey = await ChatManager.instance.saveCallBubble(
       myPubkey: AppSettings.instance.myPubkey,
@@ -758,6 +792,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
       direction: direction,
       durationSeconds: 0,
       timestampMs: ts,
+      messageId: eventId,
       notify: false,
     );
     if (bubbleKey == null) {
@@ -767,19 +802,27 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
     }
 
     // Any notification for this call was already shown from the background.
+    // Claim the push id as well, so a late FCM replay cannot alert it again.
     try {
-      await Hive.box('settings').put('notified_call_$ts', true);
+      final settings = Hive.box('settings');
+      await settings.put('notified_call_$ts', true);
+      if (eventId != null && eventId.isNotEmpty) {
+        await settings.put('notified_$eventId', true);
+      }
     } catch (_) {}
 
-    await Hive.box<CallLog>('call_logs').add(CallLog(
-      id: ts.toString(),
-      peerPubkey: peer,
-      peerName: name,
-      direction: direction,
-      mediaType: 'voice',
-      timestamp: ts,
-      durationSeconds: 0,
-    ));
+    final logs = Hive.box<CallLog>('call_logs');
+    if (!logs.containsKey(recordId)) {
+      await logs.put(recordId, CallLog(
+        id: recordId,
+        peerPubkey: peer,
+        peerName: name,
+        direction: direction,
+        mediaType: 'voice',
+        timestamp: ts,
+        durationSeconds: 0,
+      ));
+    }
   }
 
   Future<void> _endActiveCallFromNotification() async {

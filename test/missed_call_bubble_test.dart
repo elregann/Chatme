@@ -105,7 +105,8 @@ void main() {
     );
 
     final notes = await BgInbox.takeMissedCalls();
-    expect(notes.map((e) => e.key), contains(peer));
+    expect(notes.single.peerPubkey, peer);
+    expect(notes.single.eventId, 'cancel_1');
   });
 
   test('ending an unanswered incoming call from the overlay stays an incoming call',
