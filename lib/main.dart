@@ -251,6 +251,15 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
       });
     }
 
+    // All notification taps are treated as chat navigations. Register before
+    // init so a cold-start launch detail or initial FCM message cannot be
+    // added to the broadcast stream before anyone is listening.
+    NotificationHandler.onNotificationClick.stream.listen((String? payload) {
+      if (payload != null && payload.isNotEmpty) {
+        _navigateToChat(payload);
+      }
+    });
+
     NotificationHandler.init(relayManager: _relayManager);
 
     // Move heavy operations to Post-Frame to prevent UI jank/black screen on Cold Start
@@ -295,19 +304,6 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
 
     _relayManager.precacheAllProfilePictures();
     WidgetsBinding.instance.addObserver(this);
-
-    // All notification taps are treated as chat navigations. The legacy
-    // 'incoming_call' branch was removed: it was dead code (no producer
-    // ever sent that payload) and it called pushNamed('/call'), a route
-    // that no longer exists and could never carry the peerPubkey / SDP
-    // data required by CallScreen. Incoming calls are now delivered
-    // exclusively through the NIP-17 CALL_SIGNAL flow, which opens the
-    // call screen with full session data.
-    NotificationHandler.onNotificationClick.stream.listen((String? payload) {
-      if (payload != null && payload.isNotEmpty) {
-        _navigateToChat(payload);
-      }
-    });
 
     // The app may have been started by tapping a launcher shortcut.
     _openShortcutChat();
