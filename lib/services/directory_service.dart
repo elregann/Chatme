@@ -10,7 +10,7 @@ import 'nostr_service.dart';
 enum DirectoryResult { ok, taken, failed }
 
 class DirectoryService {
-  static const String baseUrl = 'https://chatme-directory.cintanyanessa.workers.dev';
+  static const String baseUrl = 'https://chatme-directory.chatmeapp.workers.dev';
   static const Duration _timeout = Duration(seconds: 15);
 
   static String _authHeader(String url, String action, {String? name}) {

@@ -1738,7 +1738,7 @@ class RelayManager {
     String? senderAvatar,
     String type = 'chat',
   }) async {
-    const workerUrl = 'https://chatme-notifier.cintanyanessa.workers.dev/';
+    const workerUrl = 'https://chatme-notifier.chatmeapp.workers.dev/';
 
     try {
       // The worker signs over the exact bytes it receives, so encode once and
