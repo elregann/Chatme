@@ -77,7 +77,7 @@ void main() {
       const MethodChannel('package_info_plus'),
       (call) async => {
         'appName': 'Chatme',
-        'packageName': 'com.pribadi.chatme',
+        'packageName': 'com.elregann.chatme',
         'version': '2.7.6',
         'buildNumber': '1',
       },

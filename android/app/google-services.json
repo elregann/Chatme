@@ -1,15 +1,16 @@
 {
   "project_info": {
     "project_number": "446305355740",
+    "firebase_url": "https://chatme-412d1-default-rtdb.asia-southeast1.firebasedatabase.app",
     "project_id": "chatme-412d1",
     "storage_bucket": "chatme-412d1.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:446305355740:android:bf05146d5f307400a07119",
+        "mobilesdk_app_id": "1:446305355740:android:a0f94ba4c517051ba07119",
         "android_client_info": {
-          "package_name": "com.pribadi.chatme"
+          "package_name": "com.elregann.chatme"
         }
       },
       "oauth_client": [],

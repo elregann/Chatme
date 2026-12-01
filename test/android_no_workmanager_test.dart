@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   final gradle = File('android/app/build.gradle.kts').readAsStringSync();
   final mainActivity = File(
-    'android/app/src/main/kotlin/com/pribadi/chatme/MainActivity.kt',
+    'android/app/src/main/kotlin/com/elregann/chatme/MainActivity.kt',
   ).readAsStringSync();
 
   test('Android app no longer depends on WorkManager', () {

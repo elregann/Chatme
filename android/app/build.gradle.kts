@@ -39,7 +39,7 @@ gradle.taskGraph.whenReady {
 }
 
 android {
-    namespace = "com.pribadi.chatme"
+    namespace = "com.elregann.chatme"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -54,7 +54,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.pribadi.chatme"
+        applicationId = "com.elregann.chatme"
 
         minSdk = flutter.minSdkVersion
 

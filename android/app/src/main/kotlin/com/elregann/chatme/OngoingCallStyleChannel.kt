@@ -1,4 +1,4 @@
-package com.pribadi.chatme
+package com.elregann.chatme
 
 import android.app.Notification
 import android.app.PendingIntent

@@ -98,7 +98,7 @@ class _ComposerFocusNode extends FocusNode {
 }
 
 class _ChatDetailScreenState extends State<ChatDetailScreen>
-    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+    with WidgetsBindingObserver, TickerProviderStateMixin {
   final TextEditingController _messageController = TextEditingController();
   final _ComposerFocusNode _focusNode = _ComposerFocusNode();
 

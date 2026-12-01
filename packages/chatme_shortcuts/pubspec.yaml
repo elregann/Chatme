@@ -35,7 +35,7 @@ flutter:
   plugin:
     platforms:
       android:
-        package: com.pribadi.chatme.chatme_shortcuts
+        package: com.elregann.chatme.chatme_shortcuts
         pluginClass: ChatmeShortcutsPlugin
 
   # To add assets to your plugin package, add an assets section, like this:

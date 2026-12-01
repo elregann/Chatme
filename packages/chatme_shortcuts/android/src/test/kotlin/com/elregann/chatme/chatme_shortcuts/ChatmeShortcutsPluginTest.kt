@@ -1,4 +1,4 @@
-package com.pribadi.chatme.chatme_shortcuts
+package com.elregann.chatme.chatme_shortcuts
 
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel

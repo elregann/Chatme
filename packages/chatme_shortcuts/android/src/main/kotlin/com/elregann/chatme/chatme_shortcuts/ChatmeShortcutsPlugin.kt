@@ -1,4 +1,4 @@
-package com.pribadi.chatme.chatme_shortcuts
+package com.elregann.chatme.chatme_shortcuts
 
 import android.content.Context
 import android.content.Intent
@@ -80,7 +80,7 @@ class ChatmeShortcutsPlugin : FlutterPlugin, MethodCallHandler {
 
         // Launches MainActivity with the pubkey of the contact to open.
         val intent = Intent().apply {
-            setClassName(context.packageName, "com.pribadi.chatme.MainActivity")
+            setClassName(context.packageName, "com.elregann.chatme.MainActivity")
             action = Intent.ACTION_VIEW
             putExtra("pubkey", id)
         }
