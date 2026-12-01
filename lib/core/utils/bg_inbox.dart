@@ -219,6 +219,59 @@ class BgInbox {
     return result;
   }
 
+  static const String _activeCallFile = 'active_call';
+
+  /// Marks the contact the running call is with, or clears the mark when
+  /// [peer] is null. The background isolate reads it to stay quiet about a
+  /// third person's ring while a call is going on.
+  static Future<void> setCallActive(String? peer) {
+    // Changes run one after another, so a quick set then clear cannot leave a
+    // stale mark behind that would silence real calls.
+    final next = _callMarkerTail.then((_) => _writeCallMarker(peer));
+    _callMarkerTail = next.catchError((_) {});
+    return next;
+  }
+
+  static Future<void> _callMarkerTail = Future.value();
+
+  static Future<void> _writeCallMarker(String? peer) async {
+    try {
+      final dir = await _dir();
+      final file = File('${dir.path}/$_activeCallFile');
+      if (peer == null || peer.isEmpty) {
+        if (await file.exists()) await file.delete();
+        return;
+      }
+      await file.writeAsString(
+        '${DateTime.now().millisecondsSinceEpoch}\n$peer',
+        flush: true,
+      );
+    } catch (_) {}
+  }
+
+  /// The contact a running call is with, or null when no call is marked.
+  /// An old mark is ignored, so a call that never cleaned up cannot silence
+  /// real incoming calls for long.
+  static Future<String?> activeCallPeer({
+    Duration maxAge = const Duration(hours: 3),
+  }) async {
+    try {
+      final dir = await _dir();
+      final file = File('${dir.path}/$_activeCallFile');
+      if (!await file.exists()) return null;
+      final lines = (await file.readAsString()).split('\n');
+      if (lines.length < 2) return null;
+      final markedAt = int.tryParse(lines[0].trim()) ?? 0;
+      final peer = lines[1].trim();
+      final age = DateTime.now().millisecondsSinceEpoch - markedAt;
+      if (markedAt <= 0 || peer.isEmpty) return null;
+      if (age > maxAge.inMilliseconds || age < -60000) return null;
+      return peer;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Note that a call from [peer] went unanswered while the app was closed.
   ///
   /// The push id is stored with the note so startup can match it to the bubble

@@ -1065,6 +1065,27 @@ class RelayManager {
       final signalData = jsonDecode(rawContent);
       final callerPubkey = event['pubkey'];
 
+      // Someone else calling while a call is live stays silent: no ring, no
+      // session change, and no answer or hangup that could end the live call.
+      final busyWithAnother = isCallBusyWithAnother(
+        state: CallManager.instance.callState,
+        activePeer: CallManager.instance.activePeerPubkey,
+        caller: callerPubkey?.toString(),
+      );
+      unawaited(CallManager.instance.noteThirdPartySignal(
+        type: signalData['type']?.toString() ?? '',
+        sender: callerPubkey?.toString() ?? '',
+        eventId: event['id']?.toString() ?? '',
+        ignored: busyWithAnother,
+      ));
+      if (busyWithAnother) {
+        DebugLogger.log(
+          '[Call] Signal from another contact ignored during a call '
+          '(type=${signalData['type']})',
+        );
+        return;
+      }
+
       if (signalData['type'] == 'offer') {
         try {
           final declinedAt = Hive.box('settings')

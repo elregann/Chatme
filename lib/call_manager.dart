@@ -9,7 +9,10 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:hive/hive.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'models/call_log.dart';
+import 'models/contact.dart';
 import 'chat_manager.dart';
+import 'core/utils/bg_inbox.dart';
+import 'core/utils/call_signal_push_id.dart';
 import 'services/app_settings.dart';
 import 'services/call_speaker_router.dart';
 import 'services/network_manager.dart';
@@ -82,6 +85,64 @@ enum CallState {
   reconnecting,
   ending,
   error
+}
+
+/// True while a call is being set up, ringing, connected or reconnecting.
+bool isLiveCallState(CallState state) =>
+    state == CallState.initializing ||
+    state == CallState.ringing ||
+    state == CallState.connecting ||
+    state == CallState.active ||
+    state == CallState.reconnecting;
+
+/// True when [sender] is someone other than the person the live call is with.
+/// Unknown values never block a signal, so a missing id cannot break a call.
+bool isForeignCallSignal({
+  required String? activePeer,
+  required String? sender,
+}) {
+  if (activePeer == null || activePeer.isEmpty) return false;
+  if (sender == null || sender.isEmpty) return false;
+  return activePeer != sender;
+}
+
+/// True when a call is live and [caller] is a third person.
+bool isCallBusyWithAnother({
+  required CallState state,
+  required String? activePeer,
+  required String? caller,
+}) =>
+    isLiveCallState(state) &&
+    isForeignCallSignal(activePeer: activePeer, sender: caller);
+
+/// Remembers offers from a third person that were ignored during a call, so
+/// their later cancel or timeout can still leave a missed call.
+class ForeignOfferTracker {
+  ForeignOfferTracker({
+    this.window = const Duration(minutes: 3),
+    int Function()? nowMs,
+  }) : _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
+
+  final Duration window;
+  final int Function() _nowMs;
+  final Map<String, int> _offeredAt = <String, int>{};
+
+  void remember(String sender) {
+    if (sender.isEmpty) return;
+    _prune();
+    _offeredAt[sender] = _nowMs();
+  }
+
+  /// True once per remembered offer, when [sender] cancels or times out.
+  bool take(String sender) {
+    _prune();
+    return _offeredAt.remove(sender) != null;
+  }
+
+  void _prune() {
+    final now = _nowMs();
+    _offeredAt.removeWhere((_, at) => now - at > window.inMilliseconds);
+  }
 }
 
 enum CallType {
@@ -306,10 +367,81 @@ class CallManager {
     }
   }
 
+  final ForeignOfferTracker _foreignOffers = ForeignOfferTracker();
+
+  /// Called for every call signal. An offer from a third person that is
+  /// ignored during a call is remembered, and their later hangup writes the
+  /// missed call the live call never let ring.
+  Future<void> noteThirdPartySignal({
+    required String type,
+    required String sender,
+    required String eventId,
+    required bool ignored,
+  }) async {
+    if (sender.isEmpty) return;
+    if (type == CallConstants.signalOffer && ignored) {
+      _foreignOffers.remember(sender);
+      return;
+    }
+    if (type != CallConstants.signalHangup) return;
+    if (!_foreignOffers.take(sender) || eventId.isEmpty) return;
+    await _saveMissedCallFrom(sender, CallSignalPushId.cancel(eventId));
+  }
+
+  Future<void> _saveMissedCallFrom(String peer, String bubbleId) async {
+    try {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final bubbleKey = await ChatManager.instance.saveCallBubble(
+        myPubkey: AppSettings.instance.myPubkey,
+        peerPubkey: peer,
+        direction: 'missed',
+        durationSeconds: 0,
+        timestampMs: nowMs,
+        messageId: bubbleId,
+      );
+      if (bubbleKey == null) return;
+      if (!Hive.isBoxOpen('call_logs')) return;
+
+      final logs = Hive.box<CallLog>('call_logs');
+      if (logs.containsKey(bubbleId)) return;
+      final contact =
+          Hive.isBoxOpen('contacts') ? Hive.box<Contact>('contacts').get(peer) : null;
+      await logs.put(
+        bubbleId,
+        CallLog(
+          id: bubbleId,
+          peerPubkey: peer,
+          peerName: contact?.displayName ?? AppSettings.formatDisplayName(peer),
+          direction: 'missed',
+          mediaType: 'voice',
+          timestamp: nowMs,
+          durationSeconds: 0,
+        ),
+      );
+    } catch (e) {
+      debugPrint('[Call] Missed call from another contact not saved | $e');
+    }
+  }
+
+  bool _activeCallMarkerOn = false;
+
+  /// Lets the background isolate know a call is running, so a push from a
+  /// third person cannot ring over it.
+  void _syncActiveCallMarker(CallState state) {
+    if (state == CallState.ending) return;
+    final live = isLiveCallState(state);
+    if (!live && !_activeCallMarkerOn) return;
+    final peer = activePeerPubkey ?? _currentTargetPubkey ?? '';
+    if (live && peer.isEmpty) return;
+    _activeCallMarkerOn = live;
+    unawaited(BgInbox.setCallActive(live ? peer : null));
+  }
+
   // State management
   void _setCallState(CallState newState) {
     if (_sharedCallState == newState) return;
     _sharedCallState = newState;
+    _syncActiveCallMarker(newState);
 
     if (newState == CallState.active) {
       _wasCallConnected = true;
@@ -628,6 +760,23 @@ class CallManager {
       if (rawContent == null || !rawContent.trim().startsWith('{')) return;
       final data = jsonDecode(rawContent);
       if (data is! Map) return;
+
+      // A third person calling, cancelling or sending candidates must never
+      // touch the call that is already running.
+      final sender = event['pubkey']?.toString();
+      if (isForeignCallSignal(
+        activePeer: _currentTargetPubkey ?? activePeerPubkey,
+        sender: sender,
+      )) {
+        _logCallEvent('foreign_signal_ignored', {'type': data['type']});
+        unawaited(noteThirdPartySignal(
+          type: data['type']?.toString() ?? '',
+          sender: sender ?? '',
+          eventId: event['id']?.toString() ?? '',
+          ignored: true,
+        ));
+        return;
+      }
 
       switch (data['type']) {
         case 'ringing':

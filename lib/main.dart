@@ -255,6 +255,8 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
 
     // Move heavy operations to Post-Frame to prevent UI jank/black screen on Cold Start
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // A fresh start has no live call, so drop a mark a crash left behind.
+      unawaited(BgInbox.setCallActive(null));
       _drainPendingMessages();
       _applyPendingReads();
       // Re-check after relays deliver initial batch

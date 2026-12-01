@@ -37,6 +37,11 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 
   // Incoming call: ring and show Answer / Decline, skip chat handling.
   if (message.data['type'] == 'call') {
+    // A call is already running with someone else: stay silent. The caller's
+    // later cancel still leaves the usual missed call.
+    final busyWith = await BgInbox.activeCallPeer();
+    if (busyWith != null && busyWith != senderPubkey) return;
+
     final callPlugin = FlutterLocalNotificationsPlugin();
     await callPlugin.initialize(const InitializationSettings(
       android: AndroidInitializationSettings('@drawable/ic_stat_chatme'),
