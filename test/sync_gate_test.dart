@@ -136,6 +136,20 @@ void main() {
     expect(SyncGate.startedAtMs, startedAt);
   });
 
+  test('isHistory separates restored backlog from a live message', () {
+    expect(SyncGate.isHistory(2000), isFalse);
+
+    SyncGate.start('restore');
+    final startedAt = SyncGate.startedAtMs;
+
+    expect(SyncGate.isHistory(startedAt - 1000), isTrue);
+    expect(SyncGate.isHistory(startedAt), isTrue);
+    expect(SyncGate.isHistory(startedAt + 1), isFalse);
+
+    SyncGate.finish('done');
+    expect(SyncGate.isHistory(startedAt - 1000), isFalse);
+  });
+
   test('resumeIfPending does nothing without a persisted gate', () {
     SyncGate.resumeIfPending();
     expect(SyncGate.isActive, isFalse);

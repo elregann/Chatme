@@ -218,9 +218,9 @@ class ChatNotificationHandler {
     final ephemeralPubkey = message.data['ephemeralPubkey'] ?? '';
     final fcmType = message.data['type'] ?? '';
 
-    // During the initial sync (account restore / first login) the relays
-    // are replaying stored history — stay silent. Incoming calls are the
-    // exception: they are live, time-sensitive signals, never history.
+    // During the initial sync the relay pipeline owns notifications: it tells
+    // restored history (silent) from live messages (alert). Stay quiet here so
+    // the same push is not alerted twice. Calls are the exception.
     if (SyncGate.isActive && fcmType != 'call' && fcmType != 'call_cancel') {
       return;
     }

@@ -58,14 +58,16 @@ final ValueNotifier<int> authRevision = ValueNotifier<int>(0);
 /// Kept in one place (and tested) because it is easy to get wrong: a message
 /// marked read from a background notification is saved a moment later with
 /// [wasNew] still true. Without [alreadyRead] that would re-arm the badge.
+/// [isHistory] only covers restored backlog; a live message that arrives while
+/// the sync gate is still active must keep its badge.
 bool shouldMuteHandoffUnread({
   required bool isFromMe,
   required bool currentlyOpen,
-  required bool syncActive,
+  required bool isHistory,
   required bool wasNew,
   required bool alreadyRead,
 }) =>
-    isFromMe || currentlyOpen || syncActive || !wasNew || alreadyRead;
+    isFromMe || currentlyOpen || isHistory || !wasNew || alreadyRead;
 
 /// True when the relay already saved the missed-call bubble this note describes.
 ///
@@ -648,7 +650,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
           final bool muteUnread = shouldMuteHandoffUnread(
             isFromMe: isFromMe,
             currentlyOpen: currentlyOpen,
-            syncActive: SyncGate.isActive,
+            isHistory: SyncGate.isHistory(message.timestamp),
             wasNew: wasNew,
             alreadyRead: alreadyRead,
           );

@@ -10,14 +10,14 @@ import 'package:flutter_test/flutter_test.dart';
 bool muted({
   bool isFromMe = false,
   bool currentlyOpen = false,
-  bool syncActive = false,
+  bool isHistory = false,
   required bool wasNew,
   bool alreadyRead = false,
 }) =>
     shouldMuteHandoffUnread(
       isFromMe: isFromMe,
       currentlyOpen: currentlyOpen,
-      syncActive: syncActive,
+      isHistory: isHistory,
       wasNew: wasNew,
       alreadyRead: alreadyRead,
     );
@@ -48,8 +48,12 @@ void main() {
       expect(muted(wasNew: true, currentlyOpen: true), isTrue);
     });
 
-    test('initial sync never raises the badge', () {
-      expect(muted(wasNew: true, syncActive: true), isTrue);
+    test('restored history never raises the badge', () {
+      expect(muted(wasNew: true, isHistory: true), isTrue);
+    });
+
+    test('a live message during initial sync still raises the badge', () {
+      expect(muted(wasNew: true, isHistory: false), isFalse);
     });
   });
 }

@@ -169,6 +169,16 @@ void main() {
           isFalse);
       expect(ChatManager.instance.getMessageByIdSync('nope', chatKey), isNull);
     });
+
+    test('a duplicate replay keeps the original timestamp', () async {
+      await ChatManager.instance.saveMessage(msg('m1', timestamp: 1000));
+      await ChatManager.instance.saveMessage(msg('m1', timestamp: 500));
+
+      expect(
+        ChatManager.instance.getMessageByIdSync('m1', chatKey)?.timestamp,
+        1000,
+      );
+    });
   });
 
   group('delete for me', () {
@@ -485,6 +495,23 @@ void main() {
         ChatManager.instance.getMessageByIdSync('m1', chatKey)?.status,
         'read',
       );
+    });
+
+    test('clears the contact unread badge once the backlog is read', () async {
+      await ChatManager.instance.saveMessage(
+        msg('i1', sender: 'peer', receiver: 'me', timestamp: 1000),
+      );
+      await ChatManager.instance.saveMessage(
+        msg('i2', sender: 'peer', receiver: 'me', timestamp: 2000),
+      );
+      await Hive.box<Contact>('contacts').put(
+        'peer',
+        Contact(pubkey: 'peer', name: '', unreadCount: 2),
+      );
+
+      await ChatManager.instance.markIncomingAsRead(peerPubkey: 'peer');
+
+      expect(Hive.box<Contact>('contacts').get('peer')?.unreadCount, 0);
     });
   });
 

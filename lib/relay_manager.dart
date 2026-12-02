@@ -2369,10 +2369,8 @@ class RelayManager {
   }
 
   /// Buffers a contact-row update during a drain; written once per batch
-  /// by [_flushContactBuffer]. The merge logic matches the old per-message
-  /// write, except that the unread badge is also muted while the initial
-  /// sync gate is active (a restore / first login pulls history, not fresh
-  /// conversation).
+  /// by [_flushContactBuffer]. Restored history does not raise the unread
+  /// badge; a live message during the gate still counts as new.
   void _bufferContactUpdate(
     String peerPubkey,
     String message,
@@ -2388,7 +2386,7 @@ class RelayManager {
         final bool muteUnread = isFromMe ||
             currentlyChattingWith == peerPubkey ||
             alreadyExists ||
-            SyncGate.isActive;
+            SyncGate.isHistory(timestamp);
         contact = Contact(
           pubkey: peerPubkey,
           name: '',
@@ -2408,7 +2406,7 @@ class RelayManager {
         if (!isFromMe &&
             currentlyChattingWith != peerPubkey &&
             !alreadyExists &&
-            !SyncGate.isActive) {
+            !SyncGate.isHistory(timestamp)) {
           contact.unreadCount++;
         }
         if (currentlyChattingWith == peerPubkey) contact.unreadCount = 0;

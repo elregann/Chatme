@@ -70,6 +70,7 @@ Chatme is an instant messaging app where your identity is a cryptographic key yo
 - Incoming call notifications with Answer and Decline, system ringtone, and caller photo.
 - Calls reconnect by themselves after a network change, and stay connected while the app is in the background.
 - Call history in the Calls tab and in the chat, including declined and missed calls.
+- A call from a third person never interrupts a call in progress: it does not ring, and the caller is not told you are busy. If they hang up or give up, it is still recorded as a missed call.
 
 ### Notifications
 - Push notifications while the app is closed, through Firebase Cloud Messaging.
@@ -188,6 +189,7 @@ flutter run
 - Voice calls across restrictive networks need a TURN server of your own.
 - Voice notes, pictures and videos upload to public Blossom servers and need no setup. Those servers set their own rules, so the defaults may change, and you can pick your own in the app. The app asks for microphone permission to record and camera permission to scan QR codes. With your permission, it also reads the device photo library only to show recent photos and videos in the composer; nothing is uploaded unless you choose to send it.
 - Release builds rely on `android/app/proguard-rules.pro` and `android/app/src/main/res/raw/keep.xml`. Keep them, or notifications will break.
+- Release builds are signed with your own keystore and fail without it. Create `android/key.properties` with `keyAlias`, `keyPassword`, `storeFile` and `storePassword`. Debug builds do not need it. The file and the keystore are git ignored, so keep a backup of both: an app signed with a different key cannot update an installed one.
 - Never commit secrets, API keys, or TURN credentials to a public repository.
 
 ---

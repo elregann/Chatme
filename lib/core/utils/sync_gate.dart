@@ -5,8 +5,8 @@
 // install, or a restore that was interrupted by an app kill.
 //
 // While the gate is active:
-//  - chat notifications are suppressed (messages are still saved normally),
-//  - unread badges are not incremented,
+//  - restored history is saved quietly (no notification, no unread badge),
+//  - a message that arrives live during the gate still counts as new,
 //  - the relay subscription window is widened to the full 30-day fallback
 //    ("fresh window"), because a restored account has no local history to
 //    compute a tighter `since` from.
@@ -91,6 +91,11 @@ class SyncGate {
     }
   }
 
+  /// True for the backlog being replayed, false for a message that arrived
+  /// live during the gate. Shared so unread badges and notifications agree.
+  static bool isHistory(int timestampMs) =>
+      isActive && timestampMs <= startedAtMs;
+
   /// Initial status for a message being saved. Restored history (older than
   /// the gate's start) is not new conversation: incoming history is already
   /// read and our own history is already sent, so opening the chat later
@@ -101,9 +106,9 @@ class SyncGate {
     required bool isFromMe,
     required int timestamp,
   }) {
-    final isHistory = isActive && timestamp <= startedAtMs;
-    if (isFromMe) return isHistory ? 'sent' : 'sending';
-    return isHistory ? 'read' : 'sent';
+    final history = isHistory(timestamp);
+    if (isFromMe) return history ? 'sent' : 'sending';
+    return history ? 'read' : 'sent';
   }
 
   /// Time left before [maxDurationMs], measured from the persisted start.

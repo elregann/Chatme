@@ -349,7 +349,9 @@ class ChatManager {
               content: message.content.isNotEmpty
                   ? message.content
                   : existing.content,
-              timestamp: message.timestamp,
+              // The id is immutable: a duplicate/replayed event must not move
+              // the bubble backwards in the chat list.
+              timestamp: existing.timestamp,
               reactions: message.reactions.isNotEmpty
                   ? message.reactions
                   : existing.reactions,
@@ -367,7 +369,12 @@ class ChatManager {
 
           if (notify &&
               message.senderPubkey != AppSettings.instance.myPubkey) {
-            Future.microtask(() => _triggerNotification(message));
+            // Capture the gate state at save time. The microtask may run after
+            // the gate closes, and a restored-history message must stay silent.
+            final bool isHistory = SyncGate.isHistory(message.timestamp);
+            Future.microtask(
+              () => _triggerNotification(message, isHistory: isHistory),
+            );
           }
         }
 
@@ -424,12 +431,16 @@ class ChatManager {
     }
   }
 
-  void _triggerNotification(ChatMessage message) async {
+  void _triggerNotification(
+    ChatMessage message, {
+    required bool isHistory,
+  }) async {
     if (kIsWeb) return;
 
     // The initial sync (account restore / first login) is pulling history,
-    // not fresh conversation: stay silent until the gate ends.
-    if (SyncGate.isActive) return;
+    // not fresh conversation: stay silent for that backlog. A live message
+    // that arrives while the gate is still open is not history.
+    if (isHistory) return;
 
     try {
       // Call log messages ([CALL]:...) are generated locally on both
@@ -878,7 +889,6 @@ class ChatManager {
         final unread = messagesForChatSync(chatKey)
             .where((m) => m.senderPubkey == peerPubkey && m.status != 'read')
             .toList();
-        if (unread.isEmpty) return;
 
         for (var i = unread.length - 1;
             i >= 0 && receiptIds.length < maxReceipts;
@@ -886,10 +896,17 @@ class ChatManager {
           receiptIds.add(unread[i].id);
         }
 
-        final updates = <String, ChatMessage>{
-          for (final m in unread) messageStorageKeyFor(m): m.copyWithStatus('read'),
-        };
-        await _messagesBox.putAll(updates);
+        if (unread.isNotEmpty) {
+          final updates = <String, ChatMessage>{
+            for (final m in unread)
+              messageStorageKeyFor(m): m.copyWithStatus('read'),
+          };
+          await _messagesBox.putAll(updates);
+        }
+
+        // Marking the history read must also reconcile the badge, otherwise a
+        // caller that forgets the separate clearUnreadCount leaves it stuck.
+        await _clearUnreadCountLocked(peerPubkey);
       });
     } catch (e) {
       DebugLogger.log('[Chat] Mark incoming read failed | $e', type: 'ERROR');
@@ -899,22 +916,27 @@ class ChatManager {
 
   Future<void> clearUnreadCount(String peerPubkey) async {
     await _lock.synchronized<void>(() async {
-      try {
-        final contactsBox = Hive.box<Contact>('contacts');
-        final contact = contactsBox.get(peerPubkey);
-        if (contact != null && contact.unreadCount > 0) {
-          contact.unreadCount = 0;
-          await contactsBox.put(peerPubkey, contact);
-        }
-        // Clearing an unread count must not publish the group summary again.
-        // The explicit notification action already refreshed it, and opening a
-        // room only removes that one conversation notification.
-        await NotificationHandler.clearNotification(
-          peerPubkey,
-          publishSummary: false,
-        );
-      } catch (_) {}
+      await _clearUnreadCountLocked(peerPubkey);
     });
+  }
+
+  /// Caller must already hold [_lock].
+  Future<void> _clearUnreadCountLocked(String peerPubkey) async {
+    try {
+      final contactsBox = Hive.box<Contact>('contacts');
+      final contact = contactsBox.get(peerPubkey);
+      if (contact != null && contact.unreadCount > 0) {
+        contact.unreadCount = 0;
+        await contactsBox.put(peerPubkey, contact);
+      }
+      // Clearing an unread count must not publish the group summary again.
+      // The explicit notification action already refreshed it, and opening a
+      // room only removes that one conversation notification.
+      await NotificationHandler.clearNotification(
+        peerPubkey,
+        publishSummary: false,
+      );
+    } catch (_) {}
   }
 
   // --------------------------------------------------------------- Deletes
