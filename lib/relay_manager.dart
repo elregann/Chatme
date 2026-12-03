@@ -260,6 +260,8 @@ class RelayManager {
     _pendingAuthEventIds.clear();
     _historyBackfill.clear();
     _backfillEventIds.clear();
+    _processedEventIds.clear();
+    _inFlightEventIds.clear();
     _isInitialized = false;
     _isConnecting = false;
     _isConnected.value = false;
