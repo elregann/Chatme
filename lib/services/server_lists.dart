@@ -12,7 +12,6 @@ class RelayDefaults {
 
   /// Extra connections for profiles and more routes.
   static const List<String> other = [
-    'wss://messaging.coracle.social',
     'wss://relay.damus.io',
     'wss://relay.primal.net',
   ];

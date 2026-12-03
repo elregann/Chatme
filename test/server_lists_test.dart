@@ -169,17 +169,21 @@ void main() {
       expect(all.toSet(), hasLength(all.length));
     });
 
-    test('together they are the relays Chatme has always used', () {
+    test('together they are the four relays Chatme connects to by default', () {
       expect(
         {...RelayDefaults.inbox, ...RelayDefaults.other},
         {
           'wss://nos.lol',
           'wss://auth.nostr1.com',
-          'wss://messaging.coracle.social',
           'wss://relay.damus.io',
           'wss://relay.primal.net',
         },
       );
+    });
+
+    test('a relay that only accepts mined gift wraps is not a default', () {
+      final all = [...RelayDefaults.inbox, ...RelayDefaults.other];
+      expect(all, isNot(contains('wss://messaging.coracle.social')));
     });
 
     test('the inbox defaults are the ones announced so far', () {

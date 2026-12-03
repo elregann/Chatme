@@ -90,11 +90,10 @@ void main() {
       }
     });
 
-    test('the defaults together are the five relays used so far', () {
+    test('the defaults together are the four relays used now', () {
       expect(RelayLists.defaults().all.toSet(), {
         'wss://nos.lol',
         'wss://auth.nostr1.com',
-        'wss://messaging.coracle.social',
         'wss://relay.damus.io',
         'wss://relay.primal.net',
       });

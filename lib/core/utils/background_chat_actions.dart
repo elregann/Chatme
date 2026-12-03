@@ -22,8 +22,8 @@ import '../crypto/nip17.dart';
 import 'bg_inbox.dart';
 
 class BackgroundChatActions {
-  /// Relays used for fire-and-forget publishing. messaging.coracle.social is
-  /// left out on purpose: it requires NIP-42 AUTH, which is too heavy here.
+  /// Relays used for fire-and-forget publishing. Relays that require NIP-42
+  /// AUTH are left out on purpose: it is too heavy here.
   static const List<String> _relays = [
     'wss://nos.lol',
     'wss://relay.damus.io',
