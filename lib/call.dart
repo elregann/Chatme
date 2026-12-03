@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:proximity_sensor/proximity_sensor.dart';
 import 'call_manager.dart';
 import 'core/theme/chatme_colors.dart';
+import 'core/utils/call_status_text.dart';
 import 'core/utils/duration_utils.dart';
 import 'widgets/call_control_bar.dart';
 import 'widgets/user_avatar.dart';
@@ -49,6 +50,10 @@ class _CallScreenState extends State<CallScreen> {
   String? _errorMessage;
   bool _isNearProximity = false;
 
+  /// Latches "Call ended" while the route animates out, so a rapid
+  /// `ending` -> `idle` teardown cannot flash "Calling" for a frame.
+  bool _callEnded = false;
+
   Timer? _errorAutoCloseTimer;
   StreamSubscription<int>? _proximitySubscription;
 
@@ -68,6 +73,10 @@ class _CallScreenState extends State<CallScreen> {
   void initState() {
     super.initState();
     CallScreenNavigator.openScreens++;
+    _callEnded = trackCallEnded(
+      ended: false,
+      state: _callManager.callState,
+    );
     _setupCallbacks();
 
     _logCallEvent('call_screen_init', {
@@ -466,6 +475,7 @@ class _CallScreenState extends State<CallScreen> {
     // fragile and made the close order hard to reason about.
     setState(() {
       _hasError = hasError;
+      _callEnded = trackCallEnded(ended: _callEnded, state: state);
     });
 
     if (state == CallState.ending || state == CallState.idle) {
@@ -709,26 +719,15 @@ class _CallScreenState extends State<CallScreen> {
       );
     }
 
-    final isIncoming = widget.isIncoming;
-    String statusStr;
-    switch (_callManager.callState) {
-      case CallState.connecting:
-        statusStr = "Connecting";
-        break;
-      case CallState.reconnecting:
-        statusStr = "Reconnecting";
-        break;
-      case CallState.ringing:
-        statusStr = isIncoming ? "Incoming Call" : "Ringing";
-        break;
-      case CallState.initializing:
-      case CallState.idle:
-        statusStr = isIncoming ? "Incoming Call" : "Calling";
-        break;
-      default:
-        statusStr = isIncoming ? "Incoming Call" : "Calling";
-        break;
-    }
+    final CallType direction =
+        widget.isIncoming ? CallType.incoming : CallType.outgoing;
+    final String? liveLabel = callStatusText(
+      state: _callManager.callState,
+      direction: direction,
+    );
+    final String statusStr = _callEnded
+        ? callEndedLabel
+        : liveLabel ?? (widget.isIncoming ? "Incoming Call" : "Calling");
 
     return Text(
       statusStr,
@@ -781,7 +780,11 @@ class _CallScreenState extends State<CallScreen> {
   }
 
   Widget _buildControlSection(bool isDark) {
-    final incomingPending = widget.isIncoming && !_isAcceptedByMe;
+    // A reopened incoming screen (for example from the floating bar) must not
+    // offer "Accept" once the call has already moved past the pre-answer state.
+    final incomingPending = widget.isIncoming &&
+        !_isAcceptedByMe &&
+        _callManager.callState == CallState.idle;
 
     return Container(
       padding: const EdgeInsets.only(top: 20, bottom: 32),

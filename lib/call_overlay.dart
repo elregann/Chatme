@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'call_manager.dart';
 import 'core/theme/chatme_colors.dart';
+import 'core/utils/call_status_text.dart';
 import 'core/utils/duration_utils.dart';
 import 'call.dart';
 
@@ -75,23 +76,14 @@ class _CallFloatingBarState extends State<CallFloatingBar> {
     super.dispose();
   }
 
-  String _getStatusText(CallManager manager) {
+  String? _getStatusText(CallManager manager) {
     if (manager.callState == CallState.active) {
       return DurationUtils.formatClock(manager.currentDuration);
     }
-    switch (manager.callState) {
-      case CallState.connecting:
-        return 'Connecting';
-      case CallState.ringing:
-        return 'Ringing';
-      case CallState.initializing:
-      case CallState.idle:
-        return 'Calling';
-      case CallState.reconnecting:
-        return 'Reconnecting';
-      default:
-        return 'Calling';
-    }
+    return callStatusText(
+      state: manager.callState,
+      direction: manager.currentCallDirection,
+    );
   }
 
   @override
@@ -107,7 +99,7 @@ class _CallFloatingBarState extends State<CallFloatingBar> {
           context: context,
           peerName: manager.activePeerName ?? 'Unknown',
           peerPubkey: peerPubkey,
-          isIncoming: false,
+          isIncoming: manager.currentCallDirection == CallType.incoming,
           relay: widget.relay,
           peerColor: manager.activePeerColor ?? ChatmeColors.accentStrong,
         );
@@ -160,7 +152,7 @@ class _CallFloatingBarState extends State<CallFloatingBar> {
                     ),
                     const SizedBox(height: 1),
                     Text(
-                      _getStatusText(manager),
+                      _getStatusText(manager) ?? '',
                       style: const TextStyle(
                         fontSize: 11,
                         color: ChatmeColors.textMuted,

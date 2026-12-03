@@ -13,6 +13,8 @@ import 'models/contact.dart';
 import 'chat_manager.dart';
 import 'core/utils/bg_inbox.dart';
 import 'core/utils/call_signal_push_id.dart';
+import 'core/utils/call_status_text.dart';
+import 'core/utils/reconnect_grace.dart';
 import 'services/app_settings.dart';
 import 'services/call_speaker_router.dart';
 import 'services/network_manager.dart';
@@ -39,6 +41,15 @@ class CallConstants {
   static const int reconnectionAttempts = 5;
   static const int reconnectionDelayBaseMs = 1000;
   static const int reconnectionDeadlineSeconds = 45;
+
+  /// How long a transport loss is held back before it becomes the visible
+  /// "Reconnecting" state.
+  ///
+  /// ICE `disconnected` can resolve on its own, and a remote hangup reaches
+  /// Chatme through NIP-17 relays slightly after the media path closes. The
+  /// window covers that relay latency so a normal hangup never flashes a
+  /// reconnect state. Genuine losses still surface after the window.
+  static const int reconnectionGraceMs = 4000;
 
   static Map<String, dynamic> getIceConfig() {
     return {
@@ -269,6 +280,14 @@ class CallManager {
   Timer? _connectionTimeoutTimer;
   Timer? _reconnectDeadlineTimer;
 
+  /// Holds the visible "Reconnecting" state back for a short window.
+  ///
+  /// See [CallConstants.reconnectionGraceMs] for why this exists.
+  late final ReconnectGrace _reconnectGrace = ReconnectGrace(
+    duration: const Duration(milliseconds: CallConstants.reconnectionGraceMs),
+    onElapsed: _onReconnectGraceElapsed,
+  );
+
   final Map<String, ValueChanged<CallState>> _stateChangeCallbacks = {};
   final Map<String, ValueChanged<String?>> _errorCallbacks = {};
   final Map<String, VoidCallback> _callEndedCallbacks = {};
@@ -471,40 +490,15 @@ class CallManager {
       _wasCallConnected = false;
     }
 
-    final bool isCallOngoing = newState == CallState.initializing ||
-        newState == CallState.ringing ||
-        newState == CallState.connecting ||
-        newState == CallState.active ||
-        newState == CallState.reconnecting;
-
-    if (isCallOngoing) {
-      String? statusText;
-      switch (newState) {
-        case CallState.initializing:
-          statusText = currentCallDirection == CallType.incoming ? 'Incoming call' : 'Calling';
-          break;
-        case CallState.ringing:
-          statusText = currentCallDirection == CallType.incoming ? 'Incoming call' : 'Ringing';
-          break;
-        case CallState.connecting:
-          statusText = 'Connecting';
-          break;
-        case CallState.reconnecting:
-          statusText = 'Reconnecting';
-          break;
-        case CallState.active:
-          statusText = null;
-          break;
-        default:
-          statusText = null;
-          break;
-      }
-
+    if (isLiveCallState(newState)) {
       NotificationHandler.startOngoingCall(
         peerName: activePeerName ?? 'Contact',
         peerPubkey: activePeerPubkey ?? '',
         startedAtMs: (callStartTime ?? DateTime.now()).millisecondsSinceEpoch,
-        status: statusText,
+        status: callStatusText(
+          state: newState,
+          direction: currentCallDirection,
+        ),
       );
     } else if (newState == CallState.idle ||
         newState == CallState.ending ||
@@ -839,21 +833,30 @@ class CallManager {
       _logCallEvent('ice_connection_state', {'state': state.toString()});
       if (state == rtc.RTCIceConnectionState.RTCIceConnectionStateConnected ||
           state == rtc.RTCIceConnectionState.RTCIceConnectionStateCompleted) {
+        _reconnectGrace.cancel();
         _startQualityMonitoring();
         _reconnectAttempts = 0;
         _reconnectTimer?.cancel();
         _reconnectTimer = null;
         _reconnectDeadlineTimer?.cancel();
         _reconnectDeadlineTimer = null;
-        _setCallState(CallState.active);
+        // A late "connected" event must not revive a call that is already
+        // tearing down or gone. Without this guard it would switch the state
+        // back to `active`, restart the duration timer and re-arm the ongoing
+        // notification while `stopCall` is still cleaning up.
+        if (!_isDisposing &&
+            _sharedCallState != CallState.ending &&
+            _sharedCallState != CallState.idle) {
+          _setCallState(CallState.active);
+        }
         _connectionTimeoutTimer?.cancel();
       }
       if (state == rtc.RTCIceConnectionState.RTCIceConnectionStateDisconnected) {
-        _attemptReconnection();
+        _handleTransportLoss();
       }
       if (state == rtc.RTCIceConnectionState.RTCIceConnectionStateFailed) {
         if (_wasCallConnected) {
-          _attemptReconnection();
+          _handleTransportLoss();
         } else {
           _endAfterConnectionLoss();
         }
@@ -1131,8 +1134,44 @@ class CallManager {
     );
   }
 
+  /// Reacts to an ICE `disconnected`/`failed` on a call that had connected.
+  ///
+  /// The visible "Reconnecting" state is held back by [ReconnectGrace] so a
+  /// transient blip or a remote hangup that is still travelling through the
+  /// NIP-17 relays does not flash a reconnect banner. While the window is
+  /// pending the call stays `active`, and the duration timer keeps running.
+  void _handleTransportLoss() {
+    if (!_wasCallConnected) return;
+    if (_isDisposing ||
+        _sharedCallState == CallState.idle ||
+        _sharedCallState == CallState.ending) {
+      return;
+    }
+    if (_sharedCallState == CallState.reconnecting) {
+      // Already surfaced; the deadline and restart timers are already running.
+      // Re-entering here on every ICE event would keep delaying the restart.
+      return;
+    }
+    if (_reconnectGrace.start()) {
+      _logCallEvent('reconnect_grace_started', {
+        'grace_ms': CallConstants.reconnectionGraceMs,
+      });
+    }
+  }
+
+  void _onReconnectGraceElapsed() {
+    if (_isDisposing ||
+        _sharedCallState == CallState.idle ||
+        _sharedCallState == CallState.ending) {
+      return;
+    }
+    _logCallEvent('reconnect_grace_elapsed');
+    _attemptReconnection();
+  }
+
   Future<void> _attemptReconnection() async {
-    if (_sharedCallState == CallState.idle ||
+    if (_isDisposing ||
+        _sharedCallState == CallState.idle ||
         _sharedCallState == CallState.ending) {
       return;
     }
@@ -1506,6 +1545,7 @@ class CallManager {
     _reconnectDeadlineTimer = null;
     _durationTimer?.cancel();
     _durationTimer = null;
+    _reconnectGrace.cancel();
 
     // Release any pending ICE gathering wait so stopCall doesn't hang.
     if (_iceGatheringCompleter != null &&
