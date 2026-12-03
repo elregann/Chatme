@@ -24,6 +24,7 @@ import 'core/crypto/nostr_protocol.dart';
 import 'core/utils/bio_text.dart';
 import 'core/utils/call_signal_push_id.dart';
 import 'core/utils/debug_logger.dart';
+import 'core/utils/relay_history_backfill.dart';
 import 'core/utils/shortcut_helper.dart';
 import 'core/utils/sync_gate.dart';
 import 'services/app_settings.dart';
@@ -37,6 +38,19 @@ import 'story/story_event.dart';
 import 'story/story_manager.dart';
 
 class RelayManager {
+  RelayManager({
+    RelayHistoryBackfill? historyBackfill,
+    Duration backfillPageDelay = const Duration(milliseconds: 400),
+  })  : _historyBackfill = historyBackfill ?? RelayHistoryBackfill(),
+        _backfillPageDelay = backfillPageDelay;
+
+  final RelayHistoryBackfill _historyBackfill;
+  final Duration _backfillPageDelay;
+  final Set<String> _backfillEventIds = {};
+
+  /// A backfill page waits while more than this many events are still queued.
+  static const int _backfillQueueLimit = 400;
+
   Function? onMessageReceived;
   Function(String peerPubkey)? onIncomingMessageSaved;
   String? currentlyChattingWith;
@@ -244,6 +258,8 @@ class RelayManager {
     _authenticatedRelays.clear();
     _answeredAuthChallenges.clear();
     _pendingAuthEventIds.clear();
+    _historyBackfill.clear();
+    _backfillEventIds.clear();
     _isInitialized = false;
     _isConnecting = false;
     _isConnected.value = false;
@@ -300,7 +316,47 @@ class RelayManager {
   String? get _incomingSubscriptionId =>
       _subscriptionId == null ? null : '${_subscriptionId}_incoming';
 
+  /// Closes the finished backfill page and asks for the next one. The next
+  /// page waits for the event queue to shrink and for a short delay, so a long
+  /// restore neither floods the queue nor hammers the relay.
+  Future<void> _advanceBackfill(
+    String relayUrl,
+    BackfillEoseResult result,
+  ) async {
+    final channel = _connections[relayUrl];
+    if (channel == null) return;
+    try {
+      channel.sink.add(jsonEncode(['CLOSE', result.closeSubId]));
+      final next = result.nextReq;
+      if (next == null) {
+        DebugLogger.log('[Backfill] $relayUrl finished at ${result.closeSubId}');
+        return;
+      }
+      var waitedMs = 0;
+      while (_eventQueue.length > _backfillQueueLimit && waitedMs < 30000) {
+        await Future.delayed(const Duration(milliseconds: 100));
+        waitedMs += 100;
+      }
+      await Future.delayed(_backfillPageDelay);
+      if (_connections[relayUrl] != channel ||
+          !_historyBackfill.isBackfillSubId(next.subId)) {
+        return;
+      }
+      channel.sink.add(next.encodeReq());
+      DebugLogger.log(
+        '[Backfill] $relayUrl ${next.subId} until ${next.filter['until']}',
+      );
+    } catch (e) {
+      DebugLogger.log('[Backfill] $relayUrl page failed | $e', type: 'WARN');
+    }
+  }
+
   void _onRelayEose(String relayUrl, String subId) {
+    final backfillResult = _historyBackfill.onEose(relayUrl, subId);
+    if (backfillResult != null) {
+      unawaited(_advanceBackfill(relayUrl, backfillResult));
+      return;
+    }
     if (!SyncGate.isActive) return;
     if (subId != _incomingSubscriptionId) return;
     _onIncomingSyncDone(relayUrl, 'EOSE');
@@ -421,14 +477,14 @@ class RelayManager {
     if (SyncGate.isActive) _waitForIncomingEose(relayUrl);
 
     final nowTimestamp = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    int syncSince = nowTimestamp - 2592000; // fallback 30 days
+    // NIP-59 randomises gift-wrap `created_at` up to 2 days into the past.
+    // Always look back at least 3 days for the live/recent subscription; on a
+    // fresh sync (latestTime == 0), older history is paged backward per relay.
+    int syncSince = nowTimestamp - 259200; // 3 days
 
     if (latestTime > 0) {
       final computed = (latestTime ~/ 1000) - 3600;
-      // NIP-59 randomises gift-wrap `created_at` up to 2 days into the past.
-      // Always look back at least 3 days.
-      final minimum = nowTimestamp - 259200; // 3 days
-      syncSince = computed < minimum ? computed : minimum;
+      syncSince = computed < syncSince ? computed : syncSince;
       DebugLogger.log(
         '[Sync] $relayUrl since ${DateTime.fromMillisecondsSinceEpoch(syncSince * 1000)}',
       );
@@ -460,6 +516,18 @@ class RelayManager {
     channel.sink.add(subToMe);
     channel.sink.add(subFromMe);
 
+    if (latestTime == 0 && _subscriptionId != null) {
+      final backfillReqs = _historyBackfill.startRelay(
+        relayUrl: relayUrl,
+        baseSubId: _subscriptionId!,
+        myPubkey: myPubkey,
+        startUntilSec: nowTimestamp,
+      );
+      for (final req in backfillReqs) {
+        channel.sink.add(req.encodeReq());
+      }
+    }
+
     // Profiles of known contacts + ourselves.
     try {
       final contactsBox = Hive.box<Contact>('contacts');
@@ -489,6 +557,7 @@ class RelayManager {
       _connectionStatus.remove(url);
       _authenticatedRelays.remove(url);
       _pendingAuthEventIds.removeWhere((_, u) => u == url);
+      _historyBackfill.removeRelay(url);
     } catch (e) {
       DebugLogger.log('[Relay] Close connection error | $e', type: 'ERROR');
     }
@@ -523,6 +592,13 @@ class RelayManager {
         final subId = decoded[1].toString();
         final reason = decoded.length >= 3 ? decoded[2].toString() : '';
         DebugLogger.log('[Relay] CLOSED $subId on $url | $reason');
+        if (_historyBackfill.isBackfillSubId(subId)) {
+          DebugLogger.log(
+            '[Backfill] $url stopped at $subId | $reason',
+            type: 'WARN',
+          );
+        }
+        _historyBackfill.onClosed(url, subId);
 
         // Only re-sub after AUTH is *confirmed* (OK true). Do not re-sub
         // while AUTH is still pending — that causes the loop you saw.
@@ -543,7 +619,9 @@ class RelayManager {
             !_pendingAuthEventIds.values.contains(url)) {
           final myPubkey = AppSettings.instance.myPubkey;
           if (myPubkey.isNotEmpty) {
-            _sendSubscriptions(url, myPubkey, _computeLatestContactTime());
+            final latestTime =
+                SyncGate.useFreshWindow ? 0 : _computeLatestContactTime();
+            _sendSubscriptions(url, myPubkey, latestTime);
           }
         }
         return;
@@ -617,6 +695,7 @@ class RelayManager {
   Future<void> _handleEvent(List<dynamic> decoded, String url) async {
     if (decoded.length <= 2) return;
 
+    final subId = decoded[1]?.toString() ?? '';
     final rawEvent = decoded[2];
     if (rawEvent is! Map) return;
     final event = rawEvent as Map<String, dynamic>;
@@ -624,6 +703,11 @@ class RelayManager {
     final eventId = event['id']?.toString() ?? '';
     final kind = event['kind'] is int ? event['kind'] as int : 0;
     final createdAt = event['created_at'] is int ? event['created_at'] as int : 0;
+
+    final bool isBackfill = _historyBackfill.isBackfillSubId(subId);
+    if (isBackfill) {
+      _historyBackfill.onEvent(url, subId, eventId, createdAt);
+    }
 
     // Cache profile picture from kind 0 events (only if it's newer)
     if (kind == 0) {
@@ -778,6 +862,9 @@ class RelayManager {
         // call unwraps up to [_maxEventBatch] gift wraps, and
         // Hive/contact/UI writes are flushed once per batch instead of
         // once per message.
+        if (isBackfill && eventId.isNotEmpty) {
+          _backfillEventIds.add(eventId);
+        }
         _eventQueue.add(event);
         queued = true;
         _scheduleEventDrain();
@@ -1008,6 +1095,7 @@ class RelayManager {
             // Release the duplicate guard no matter the outcome; failures
             // are not marked processed, so another relay's copy can retry.
             _inFlightEventIds.remove(eventId);
+            _backfillEventIds.remove(eventId);
           }
           if (success) {
             anyProcessed = true;
@@ -1426,10 +1514,14 @@ class RelayManager {
       // sent, so the offline queue never re-wraps and re-publishes it.
       // Messages that arrive live while the gate is open keep their normal
       // status and are handled like any other message.
-      final String initialStatus = SyncGate.initialStatusFor(
-        isFromMe: isFromMe,
-        timestamp: timestamp,
-      );
+      final bool isBackfillEvent = _backfillEventIds.contains(eventId);
+      final bool isHistory = isBackfillEvent || SyncGate.isHistory(timestamp);
+      final String initialStatus = isBackfillEvent
+          ? (isFromMe ? 'sent' : 'read')
+          : SyncGate.initialStatusFor(
+              isFromMe: isFromMe,
+              timestamp: timestamp,
+            );
 
       final chatMessage = ChatMessage(
         id: actualEventId,
@@ -1453,6 +1545,7 @@ class RelayManager {
         chatMessage,
         touchChatList: false,
         updateContactPreview: false,
+        notify: !isBackfillEvent,
       );
 
       // If saveMessage only updated an existing entry (i.e. this is a
@@ -1463,9 +1556,18 @@ class RelayManager {
       final bool alreadyExistsActual = !newlySaved || isAlreadyRead;
 
       _drainTouchedChats.add(chatKey);
-      _bufferContactUpdate(peerPubkey, decrypted, timestamp, isFromMe, alreadyExistsActual);
+      _bufferContactUpdate(
+        peerPubkey,
+        decrypted,
+        timestamp,
+        isFromMe,
+        alreadyExistsActual,
+        isHistory: isHistory,
+      );
 
-      if (newlySaved && !isFromMe) _drainSavedPeers.add(peerPubkey);
+      if (newlySaved && !isFromMe && !isBackfillEvent) {
+        _drainSavedPeers.add(peerPubkey);
+      }
       return true;
     } catch (e) {
       DebugLogger.log('[Message] Incoming event error | $e', type: 'ERROR');
@@ -1561,7 +1663,9 @@ class RelayManager {
           DebugLogger.log('[AUTH] Confirmed on $relayUrl');
           final myPubkey = AppSettings.instance.myPubkey;
           if (myPubkey.isNotEmpty) {
-            _sendSubscriptions(relayUrl, myPubkey, _computeLatestContactTime());
+            final latestTime =
+                SyncGate.useFreshWindow ? 0 : _computeLatestContactTime();
+            _sendSubscriptions(relayUrl, myPubkey, latestTime);
           }
         } else {
           DebugLogger.log('[AUTH] Rejected on $relayUrl | $msg', type: 'ERROR');
@@ -2376,17 +2480,19 @@ class RelayManager {
     String message,
     int timestamp,
     bool isFromMe,
-    bool alreadyExists,
-  ) {
+    bool alreadyExists, {
+    bool isHistory = false,
+  }) {
     try {
       final contactsBox = Hive.box<Contact>('contacts');
       var contact = _contactBuffer[peerPubkey] ?? contactsBox.get(peerPubkey);
+      final bool history = isHistory || SyncGate.isHistory(timestamp);
 
       if (contact == null) {
         final bool muteUnread = isFromMe ||
             currentlyChattingWith == peerPubkey ||
             alreadyExists ||
-            SyncGate.isHistory(timestamp);
+            history;
         contact = Contact(
           pubkey: peerPubkey,
           name: '',
@@ -2406,7 +2512,7 @@ class RelayManager {
         if (!isFromMe &&
             currentlyChattingWith != peerPubkey &&
             !alreadyExists &&
-            !SyncGate.isHistory(timestamp)) {
+            !history) {
           contact.unreadCount++;
         }
         if (currentlyChattingWith == peerPubkey) contact.unreadCount = 0;
@@ -2698,6 +2804,34 @@ class RelayManager {
   int queueAttemptForTest(String id, {int? setValue}) {
     if (setValue != null) _lastQueueAttempt[id] = setValue;
     return _lastQueueAttempt[id] ?? 0;
+  }
+
+  @visibleForTesting
+  void registerTestChannel(
+    String url,
+    WebSocketChannel channel, {
+    String? subscriptionId,
+  }) {
+    _connections[url] = channel;
+    _connectionStatus[url] = true;
+    if (subscriptionId != null) {
+      _subscriptionId = subscriptionId;
+    }
+  }
+
+  @visibleForTesting
+  void sendSubscriptionsForTest(String url, String myPubkey, int latestTime) =>
+      _sendSubscriptions(url, myPubkey, latestTime);
+
+  @visibleForTesting
+  Future<void> handleDataForTest(dynamic data, String url) =>
+      _handleData(data, url);
+
+  @visibleForTesting
+  Future<void> drainEventsForTest() async {
+    while (_isDrainingEvents || _eventQueue.isNotEmpty) {
+      await Future.delayed(const Duration(milliseconds: 5));
+    }
   }
 
   Future<void> _processOfflineQueue() async {
