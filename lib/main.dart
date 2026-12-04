@@ -283,6 +283,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
 
       // Connect relay immediately (no delay) for VoIP responsiveness
       _relayManager.connect();
+      _networkManager.addChangeListener(_relayManager.onNetworkChanged);
       _networkManager.onReconnect = () {
         _relayManager.connectIfNeeded();
         if (!kIsWeb) {
@@ -913,6 +914,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
     _notificationPort?.close();
     WidgetsBinding.instance.removeObserver(this);
     StoryManager.instance.dispose();
+    _networkManager.removeChangeListener(_relayManager.onNetworkChanged);
     _relayManager.dispose();
     _networkManager.dispose();
     super.dispose();
@@ -1048,7 +1050,10 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      widget.relayManager.connectIfNeeded();
+      // Android can leave a healthy socket open while it silently stops
+      // delivering. Re-sending the REQs with the local `since` lets the relay
+      // replay anything missed, and reconnect any socket that really dropped.
+      widget.relayManager.refreshSubscriptionsAfterResume();
     }
   }
 

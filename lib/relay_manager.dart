@@ -8,6 +8,7 @@ import 'widgets/user_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
+import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:http/http.dart' as http;
 import 'package:crypto/crypto.dart';
@@ -41,11 +42,17 @@ class RelayManager {
   RelayManager({
     RelayHistoryBackfill? historyBackfill,
     Duration backfillPageDelay = const Duration(milliseconds: 400),
+    @visibleForTesting
+    Future<void> Function(String url, String myPubkey, int latestTime)?
+        connectOverride,
   })  : _historyBackfill = historyBackfill ?? RelayHistoryBackfill(),
-        _backfillPageDelay = backfillPageDelay;
+        _backfillPageDelay = backfillPageDelay,
+        _connectOverride = connectOverride;
 
   final RelayHistoryBackfill _historyBackfill;
   final Duration _backfillPageDelay;
+  final Future<void> Function(String url, String myPubkey, int latestTime)?
+      _connectOverride;
   final Set<String> _backfillEventIds = {};
 
   /// A backfill page waits while more than this many events are still queued.
@@ -79,6 +86,11 @@ class RelayManager {
   final Map<String, bool> _connectionStatus = {};
   final Map<String, int> _reconnectAttempts = {};
   final Set<String> _reconnectScheduled = {};
+
+  static const Duration _socketPingInterval = Duration(seconds: 30);
+  static const Duration _socketConnectTimeout = Duration(seconds: 30);
+  static const Duration _resumeCatchUpInterval = Duration(seconds: 45);
+  DateTime? _lastResumeCatchUp;
   final Set<String> _processedEventIds = {};
 
   /// Relays that completed NIP-42 AUTH (confirmed by OK true).
@@ -262,6 +274,7 @@ class RelayManager {
     _backfillEventIds.clear();
     _processedEventIds.clear();
     _inFlightEventIds.clear();
+    _lastResumeCatchUp = null;
     _isInitialized = false;
     _isConnecting = false;
     _isConnected.value = false;
@@ -410,12 +423,24 @@ class RelayManager {
   }
 
   Future<void> _connectToRelay(String relayUrl, String myPubkey, int latestTime) async {
+    final override = _connectOverride;
+    if (override != null) {
+      await override(relayUrl, myPubkey, latestTime);
+      return;
+    }
     try {
       _closeConnection(relayUrl);
       _authenticatedRelays.remove(relayUrl);
       _pendingAuthEventIds.removeWhere((_, u) => u == relayUrl);
 
-      final channel = WebSocketChannel.connect(Uri.parse(relayUrl));
+      final uri = Uri.parse(relayUrl);
+      final channel = kIsWeb
+          ? WebSocketChannel.connect(uri)
+          : IOWebSocketChannel.connect(
+              uri,
+              pingInterval: _socketPingInterval,
+              connectTimeout: _socketConnectTimeout,
+            );
       _connections[relayUrl] = channel;
 
       channel.ready.then((_) {}, onError: (e) {
@@ -2634,19 +2659,22 @@ class RelayManager {
 
   void _scheduleReconnect(String url) {
     if (_reconnectScheduled.contains(url)) return;
-
-    final attempts = _reconnectAttempts[url] ?? 0;
-    if (attempts > 10) return;
-
     _reconnectScheduled.add(url);
 
-    final delay = Duration(seconds: min(5 * (1 << attempts), 60));
+    final attempts = _reconnectAttempts[url] ?? 0;
+    // Cap exponent: delay is capped at 60s anyway, but uncapped shifting
+    // overflows on long outages. No attempt limit: a relay must keep trying.
+    final delay = Duration(seconds: min(5 * (1 << min(attempts, 4)), 60));
     Future.delayed(delay, () {
       _reconnectScheduled.remove(url);
 
       if (_connections.containsKey(url) && _connectionStatus[url] == false) {
-        _reconnectAttempts[url] = attempts + 1;
-        _connectToRelay(url, AppSettings.instance.myPubkey, _computeLatestContactTime());
+        _reconnectAttempts[url] = (_reconnectAttempts[url] ?? 0) + 1;
+        _connectToRelay(
+          url,
+          AppSettings.instance.myPubkey,
+          _computeLatestContactTime(),
+        );
       }
     });
   }
@@ -2784,7 +2812,65 @@ class RelayManager {
   }
 
   void connectIfNeeded() {
-    if (_connections.isEmpty || !_isConnected.value) connect();
+    if (!_isInitialized) {
+      connect();
+      return;
+    }
+    _reconnectDisconnectedRelays();
+  }
+
+  void onNetworkChanged() {
+    if (!_isInitialized) return;
+    _reconnectAttempts.clear();
+    _reconnectDisconnectedRelays();
+  }
+
+  void refreshSubscriptionsAfterResume() {
+    if (!_isInitialized) {
+      connect();
+      return;
+    }
+
+    // A newly reconnected relay already got fresh REQs from _connectToRelay.
+    // Catch-up only belongs to sockets that stayed up while Android stopped
+    // delivering their events; re-sending to the others would duplicate REQs.
+    final alreadyConnected = _connections.keys
+        .where((url) => _connectionStatus[url] == true)
+        .toList();
+    _reconnectDisconnectedRelays();
+    if (SyncGate.isActive) return;
+
+    final myPubkey = AppSettings.instance.myPubkey;
+    if (myPubkey.isEmpty) return;
+    final latestTime = _computeLatestContactTime();
+    if (latestTime <= 0) return;
+
+    final now = DateTime.now();
+    final last = _lastResumeCatchUp;
+    if (last != null && now.difference(last) < _resumeCatchUpInterval) return;
+
+    var refreshed = 0;
+    for (final url in alreadyConnected) {
+      if (_connectionStatus[url] != true) continue;
+      _sendSubscriptions(url, myPubkey, latestTime);
+      refreshed++;
+    }
+    if (refreshed == 0) return;
+    _lastResumeCatchUp = now;
+    DebugLogger.log('[Sync] Resume catch-up on $refreshed relay(s)');
+  }
+
+  void _reconnectDisconnectedRelays() {
+    final myPubkey = AppSettings.instance.myPubkey;
+    if (myPubkey.isEmpty) return;
+    final latestTime = _computeLatestContactTime();
+    for (final url in relays) {
+      if (_connections.containsKey(url) && _connectionStatus[url] == true) {
+        continue;
+      }
+      _reconnectAttempts.remove(url);
+      _connectToRelay(url, myPubkey, latestTime);
+    }
   }
 
   ValueListenable<bool> get isConnected => _isConnected;
@@ -2820,6 +2906,29 @@ class RelayManager {
       _subscriptionId = subscriptionId;
     }
   }
+
+  @visibleForTesting
+  void markInitializedForTest() {
+    _isInitialized = true;
+  }
+
+  @visibleForTesting
+  void registerDisconnectedChannelForTest(
+    String url,
+    WebSocketChannel channel,
+  ) {
+    _connections[url] = channel;
+    _connectionStatus[url] = false;
+  }
+
+  @visibleForTesting
+  void scheduleReconnectForTest(String url) => _scheduleReconnect(url);
+
+  @visibleForTesting
+  int reconnectAttemptsForTest(String url) => _reconnectAttempts[url] ?? 0;
+
+  @visibleForTesting
+  DateTime? get lastResumeCatchUpForTest => _lastResumeCatchUp;
 
   @visibleForTesting
   void sendSubscriptionsForTest(String url, String myPubkey, int latestTime) =>
