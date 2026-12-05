@@ -1670,9 +1670,11 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
                                                   // height as a trailing spacer so the newest
                                                   // bubble keeps its old position while older
                                                   // messages can scroll behind the composer.
-                                                  padding: const EdgeInsets.symmetric(
-                                                    horizontal: _listSidePadding,
-                                                    vertical: _listEdgeGap,
+                                                  padding: const EdgeInsets.fromLTRB(
+                                                    _listSidePadding,
+                                                    _listEdgeGap,
+                                                    _listSidePadding,
+                                                    0,
                                                   ),
                                                   itemBuilder: (context, index) {
                                                     final message = _cachedMessages[index];

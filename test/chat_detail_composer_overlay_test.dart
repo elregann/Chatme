@@ -139,6 +139,22 @@ void main() {
     expect(tester.getRect(find.byKey(composerKey)), before);
   });
 
+  testWidgets('pulling past the newest message does not open a gap below it',
+          (tester) async {
+        await openRoom(tester);
+
+        final newestBubble = find.descendant(
+          of: find.byKey(const ValueKey<String>('chat-message-item-m30')),
+          matching: find.byType(MessageBubble),
+        );
+        final before = tester.getRect(newestBubble);
+
+        await tester.drag(find.byKey(listKey), const Offset(0, -150));
+        await tester.pumpAndSettle();
+
+        expect(tester.getRect(newestBubble), before);
+      });
+
   testWidgets('a new message does not move the composer', (tester) async {
     await openRoom(tester);
 
