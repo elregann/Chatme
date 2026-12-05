@@ -36,6 +36,7 @@ import 'widgets/message_bubble.dart';
 import 'widgets/message_highlight.dart';
 import 'widgets/chatme_menu.dart';
 import 'widgets/chat_media_attachment_panel.dart';
+import 'widgets/chat_composer_layout.dart';
 import 'widgets/confirm_dialog.dart';
 import 'widgets/chat_reaction_popup.dart';
 import 'widgets/chat_reaction_picker_sheet.dart';
@@ -55,6 +56,7 @@ const double _composerBarInset = 6.0;
 const double _composerInnerRadius = _composerBarRadius - _composerBarInset;
 const double _composerSendSize = 42.0;
 const double _listSidePadding = 8.0;
+const double _listEdgeGap = 8.0;
 
 class ChatDetailScreen extends StatefulWidget {
   final Contact contact;
@@ -180,6 +182,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
   bool _markReadAgain = false;
   bool _suppressChatRebuild = false;
   Widget? _lastChatListWidget;
+  double _lastChatListBottomInset = -1;
 
   String _floatingDate = "";
   bool _showFloatingDate = false;
@@ -1590,202 +1593,234 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
                           },
                         ),
                         Expanded(
-                          child: LayoutBuilder(
-                            builder: (context, constraints) {
-                              return Stack(
-                                children: [
-                                  ValueListenableBuilder(
-                                    // Filtered listenable: only writes to THIS chat rebuild the
-                                    // room. A plain box listenable would rebuild it for every
-                                    // message saved anywhere (e.g. a full restore backlog).
-                                    valueListenable: ChatManager.instance.chatMessagesListenable(chatKey),
-                                    builder: (context, Box<ChatMessage> box, _) {
-                                      if (_suppressChatRebuild && _lastChatListWidget != null) {
-                                        return _lastChatListWidget!;
-                                      }
-
-                                      final List<ChatMessage> messages =
-                                          ChatManager.instance.messagesForChatSync(chatKey);
-                                      messages.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-                                      _cachedMessages = messages;
-
-                                      final int newCount = _cachedMessages.length;
-                                      if (_previousMessageCount >= 0 && newCount > _previousMessageCount) {
-                                        final int delta = newCount - _previousMessageCount;
-                                        if (!_userIsNearBottom) {
-                                          if (_anchoredController.isAttached) {
-                                            _isCompensatingScroll = true;
-                                            _anchoredController.itemsInsertedAbove(delta);
-
-                                            WidgetsBinding.instance.addPostFrameCallback((_) {
-                                              if (mounted) {
-                                                _isCompensatingScroll = false;
-                                                _handlePositionsChanged();
-                                              }
-                                            });
+                          child: ChatComposerLayout(
+                            composer: KeyedSubtree(
+                              key: const ValueKey('chat-composer-dock'),
+                              child: _buildComposerDock(),
+                            ),
+                            builder: (context, bottomInset) {
+                              return LayoutBuilder(
+                                builder: (context, constraints) {
+                                  return Stack(
+                                    children: [
+                                      ValueListenableBuilder(
+                                        // Filtered listenable: only writes to THIS chat rebuild the
+                                        // room. A plain box listenable would rebuild it for every
+                                        // message saved anywhere (e.g. a full restore backlog).
+                                        valueListenable: ChatManager.instance.chatMessagesListenable(chatKey),
+                                        builder: (context, Box<ChatMessage> box, _) {
+                                          if (_suppressChatRebuild &&
+                                              _lastChatListWidget != null &&
+                                              _lastChatListBottomInset == bottomInset) {
+                                            return _lastChatListWidget!;
                                           }
-                                        }
-                                      }
-                                      _previousMessageCount = newCount;
+                                          _lastChatListBottomInset = bottomInset;
 
-                                      if (_cachedMessages.isEmpty) {
-                                        return _lastChatListWidget = _buildEmptyState();
-                                      }
+                                          final List<ChatMessage> messages =
+                                              ChatManager.instance.messagesForChatSync(chatKey);
+                                          messages.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+                                          _cachedMessages = messages;
 
-                                      return _lastChatListWidget = Stack(
-                                        alignment: Alignment.topCenter,
-                                        children: [
-                                          NotificationListener<ScrollNotification>(
-                                            onNotification: (notification) {
-                                              if (notification is ScrollUpdateNotification ||
-                                                  notification is ScrollStartNotification) {
-                                                _updateFloatingDate();
+                                          final int newCount = _cachedMessages.length;
+                                          if (_previousMessageCount >= 0 && newCount > _previousMessageCount) {
+                                            final int delta = newCount - _previousMessageCount;
+                                            if (!_userIsNearBottom) {
+                                              if (_anchoredController.isAttached) {
+                                                _isCompensatingScroll = true;
+                                                _anchoredController.itemsInsertedAbove(delta);
+
+                                                WidgetsBinding.instance.addPostFrameCallback((_) {
+                                                  if (mounted) {
+                                                    _isCompensatingScroll = false;
+                                                    _handlePositionsChanged();
+                                                  }
+                                                });
                                               }
-                                              return false;
-                                            },
-                                            child: AnchoredList.builder(
-                                              controller: _anchoredController,
-                                              scrollController: _scrollController,
-                                              itemCount: _cachedMessages.length,
-                                              reverse: true,
-                                              physics: const ClampingScrollPhysics(),
-                                              padding: const EdgeInsets.symmetric(horizontal: _listSidePadding, vertical: 8),
-                                              itemBuilder: (context, index) {
-                                                final message = _cachedMessages[index];
-                                                double topPadding = 1;
+                                            }
+                                          }
+                                          _previousMessageCount = newCount;
 
-                                                if (index < _cachedMessages.length - 1) {
-                                                  final nextMessage = _cachedMessages[index + 1];
-                                                  if (message.senderPubkey != nextMessage.senderPubkey) {
-                                                    topPadding = 8;
+                                          if (_cachedMessages.isEmpty) {
+                                            return _lastChatListWidget = Padding(
+                                              padding: EdgeInsets.only(bottom: bottomInset),
+                                              child: _buildEmptyState(),
+                                            );
+                                          }
+
+                                          return _lastChatListWidget = Stack(
+                                            alignment: Alignment.topCenter,
+                                            children: [
+                                              NotificationListener<ScrollNotification>(
+                                                onNotification: (notification) {
+                                                  if (notification is ScrollUpdateNotification ||
+                                                      notification is ScrollStartNotification) {
+                                                    _updateFloatingDate();
                                                   }
-                                                }
+                                                  return false;
+                                                },
+                                                child: AnchoredList.builder(
+                                                  key: const ValueKey('chat-message-list'),
+                                                  controller: _anchoredController,
+                                                  scrollController: _scrollController,
+                                                  itemCount: _cachedMessages.length,
+                                                  reverse: true,
+                                                  physics: const ClampingScrollPhysics(),
+                                                  // The list now runs to the bottom of the
+                                                  // screen. The newest item carries the dock
+                                                  // height as a trailing spacer so the newest
+                                                  // bubble keeps its old position while older
+                                                  // messages can scroll behind the composer.
+                                                  padding: const EdgeInsets.symmetric(
+                                                    horizontal: _listSidePadding,
+                                                    vertical: _listEdgeGap,
+                                                  ),
+                                                  itemBuilder: (context, index) {
+                                                    final message = _cachedMessages[index];
+                                                    double topPadding = 1;
 
-                                                bool showDateDivider = false;
-                                                if (index == _cachedMessages.length - 1) {
-                                                  showDateDivider = true;
-                                                } else {
-                                                  final nextMessage = _cachedMessages[index + 1];
-                                                  final date = DateTime.fromMillisecondsSinceEpoch(message.timestamp);
-                                                  final prevDate = DateTime.fromMillisecondsSinceEpoch(nextMessage.timestamp);
-                                                  if (date.day != prevDate.day || date.month != prevDate.month || date.year != prevDate.year) {
-                                                    showDateDivider = true;
-                                                  }
-                                                }
+                                                    if (index < _cachedMessages.length - 1) {
+                                                      final nextMessage = _cachedMessages[index + 1];
+                                                      if (message.senderPubkey != nextMessage.senderPubkey) {
+                                                        topPadding = 8;
+                                                      }
+                                                    }
 
-                                                return Column(
-                                                  children: [
-                                                    if (showDateDivider) _buildDateDivider(_getDateLabel(message.timestamp)),
-                                                    Padding(
-                                                      padding: EdgeInsets.only(top: topPadding),
-                                                      child: MessageHighlight(
-                                                        highlighted: _highlightedIds.contains(message.id),
-                                                        color: accentColor.withAlpha(56),
-                                                        bleed: _listSidePadding,
-                                                        bottomInset: MessageBubble.bottomGap(message.reactions.isNotEmpty),
-                                                        child: message.senderPubkey == AppSettings.instance.myPubkey
-                                                            ? _wrapMyDismissible(message)
-                                                            : _wrapTheirDismissible(message),
-                                                      ),
-                                                    ),
-                                                  ],
-                                                );
-                                              },
-                                            ),
-                                          ),
-                                          AnimatedOpacity(
-                                            duration: const Duration(milliseconds: 200),
-                                            opacity: _showFloatingDate ? 1.0 : 0.0,
-                                            child: Container(
-                                              margin: const EdgeInsets.only(top: 12),
-                                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                              decoration: BoxDecoration(
-                                                color: ChatmeColors.surfaceOverlay,
-                                                borderRadius: BorderRadius.circular(12),
-                                                boxShadow: [
-                                                  BoxShadow(color: Colors.black.withAlpha(25), blurRadius: 4, offset: const Offset(0, 2))
-                                                ],
-                                              ),
-                                              child: Text(
-                                                _floatingDate,
-                                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: ChatmeColors.accentPrimary),
-                                              ),
-                                            ),
-                                          ),
-                                          if (_showScrollButton)
-                                            Positioned(
-                                              bottom: 20,
-                                              right: 16,
-                                              child: GestureDetector(
-                                                onTap: () => _scrollToBottom(),
-                                                child: Stack(
-                                                  clipBehavior: Clip.none,
-                                                  children: [
-                                                    Container(
-                                                      width: 38,
-                                                      height: 38,
-                                                      decoration: BoxDecoration(
-                                                        color: ChatmeColors.surfaceOverlay,
-                                                        shape: BoxShape.circle,
-                                                        border: Border.all(
-                                                          color: ChatmeColors.borderSubtle,
-                                                          width: 0.5,
-                                                        ),
-                                                        boxShadow: [
-                                                          BoxShadow(
-                                                            color: Colors.black.withAlpha(20),
-                                                            blurRadius: 4,
-                                                            offset: const Offset(0, 2),
-                                                          )
-                                                        ],
-                                                      ),
-                                                      child: const Icon(
-                                                        Icons.keyboard_arrow_down_rounded,
-                                                        color: ChatmeColors.textSecondary,
-                                                        size: 24,
-                                                      ),
-                                                    ),
-                                                    if (_newMessagesCount > 0)
-                                                      Positioned(
-                                                        right: -2,
-                                                        top: -2,
-                                                        child: Container(
-                                                          padding: const EdgeInsets.all(4),
-                                                          constraints: const BoxConstraints(
-                                                            minWidth: 20,
-                                                            minHeight: 20,
-                                                          ),
-                                                          decoration: const BoxDecoration(
-                                                            color: Colors.red,
-                                                            shape: BoxShape.circle,
-                                                          ),
-                                                          child: Center(
-                                                            child: Text(
-                                                              _newMessagesCount > 99 ? '99+' : '$_newMessagesCount',
-                                                              style: const TextStyle(
-                                                                color: Colors.white,
-                                                                fontSize: 10,
-                                                                fontWeight: FontWeight.bold,
-                                                              ),
-                                                              textAlign: TextAlign.center,
-                                                            ),
+                                                    bool showDateDivider = false;
+                                                    if (index == _cachedMessages.length - 1) {
+                                                      showDateDivider = true;
+                                                    } else {
+                                                      final nextMessage = _cachedMessages[index + 1];
+                                                      final date = DateTime.fromMillisecondsSinceEpoch(message.timestamp);
+                                                      final prevDate = DateTime.fromMillisecondsSinceEpoch(nextMessage.timestamp);
+                                                      if (date.day != prevDate.day || date.month != prevDate.month || date.year != prevDate.year) {
+                                                        showDateDivider = true;
+                                                      }
+                                                    }
+
+                                                    return Column(
+                                                      key: ValueKey('chat-message-item-${message.id}'),
+                                                      children: [
+                                                        if (showDateDivider) _buildDateDivider(_getDateLabel(message.timestamp)),
+                                                        Padding(
+                                                          padding: EdgeInsets.only(top: topPadding),
+                                                          child: MessageHighlight(
+                                                            highlighted: _highlightedIds.contains(message.id),
+                                                            color: accentColor.withAlpha(56),
+                                                            bleed: _listSidePadding,
+                                                            bottomInset: MessageBubble.bottomGap(message.reactions.isNotEmpty),
+                                                            child: message.senderPubkey == AppSettings.instance.myPubkey
+                                                                ? _wrapMyDismissible(message)
+                                                                : _wrapTheirDismissible(message),
                                                           ),
                                                         ),
-                                                      ),
-                                                  ],
+                                                        // The composer overlays this item. Reserving
+                                                        // its height plus the usual gap below the
+                                                        // newest bubble keeps the bubble exactly where
+                                                        // it sat before the composer became an overlay.
+                                                        if (index == 0)
+                                                          SizedBox(
+                                                            height: bottomInset,
+                                                          ),
+                                                      ],
+                                                    );
+                                                  },
                                                 ),
                                               ),
-                                            ),
-                                        ],
-                                      );
-                                    },
-                                  ),
-                                ],
+                                              AnimatedOpacity(
+                                                duration: const Duration(milliseconds: 200),
+                                                opacity: _showFloatingDate ? 1.0 : 0.0,
+                                                child: Container(
+                                                  margin: const EdgeInsets.only(top: 12),
+                                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                                  decoration: BoxDecoration(
+                                                    color: ChatmeColors.surfaceOverlay,
+                                                    borderRadius: BorderRadius.circular(12),
+                                                    boxShadow: [
+                                                      BoxShadow(color: Colors.black.withAlpha(25), blurRadius: 4, offset: const Offset(0, 2))
+                                                    ],
+                                                  ),
+                                                  child: Text(
+                                                    _floatingDate,
+                                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: ChatmeColors.accentPrimary),
+                                                  ),
+                                                ),
+                                              ),
+                                              if (_showScrollButton)
+                                                Positioned(
+                                                  bottom: bottomInset + 20,
+                                                  right: 16,
+                                                  child: GestureDetector(
+                                                    key: const ValueKey('chat-scroll-to-bottom'),
+                                                    onTap: () => _scrollToBottom(),
+                                                    child: Stack(
+                                                      clipBehavior: Clip.none,
+                                                      children: [
+                                                        Container(
+                                                          width: 38,
+                                                          height: 38,
+                                                          decoration: BoxDecoration(
+                                                            color: ChatmeColors.surfaceOverlay,
+                                                            shape: BoxShape.circle,
+                                                            border: Border.all(
+                                                              color: ChatmeColors.borderSubtle,
+                                                              width: 0.5,
+                                                            ),
+                                                            boxShadow: [
+                                                              BoxShadow(
+                                                                color: Colors.black.withAlpha(20),
+                                                                blurRadius: 4,
+                                                                offset: const Offset(0, 2),
+                                                              )
+                                                            ],
+                                                          ),
+                                                          child: const Icon(
+                                                            Icons.keyboard_arrow_down_rounded,
+                                                            color: ChatmeColors.textSecondary,
+                                                            size: 24,
+                                                          ),
+                                                        ),
+                                                        if (_newMessagesCount > 0)
+                                                          Positioned(
+                                                            right: -2,
+                                                            top: -2,
+                                                            child: Container(
+                                                              padding: const EdgeInsets.all(4),
+                                                              constraints: const BoxConstraints(
+                                                                minWidth: 20,
+                                                                minHeight: 20,
+                                                              ),
+                                                              decoration: const BoxDecoration(
+                                                                color: Colors.red,
+                                                                shape: BoxShape.circle,
+                                                              ),
+                                                              child: Center(
+                                                                child: Text(
+                                                                  _newMessagesCount > 99 ? '99+' : '$_newMessagesCount',
+                                                                  style: const TextStyle(
+                                                                    color: Colors.white,
+                                                                    fontSize: 10,
+                                                                    fontWeight: FontWeight.bold,
+                                                                  ),
+                                                                  textAlign: TextAlign.center,
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
+                                          );
+                                        },
+                                      ),
+                                    ],
+                                  );
+                                },
                               );
                             },
                           ),
                         ),
-                        _buildComposerDock(),
                       ],
                     ),
                     if (sheetVisible)
