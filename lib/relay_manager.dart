@@ -1801,7 +1801,7 @@ class RelayManager {
     FileMessage? file,
   }) {
     final myPubkey = AppSettings.instance.myPubkey;
-    return Nip17.wrapMulti(
+    return Nip17Isolate.wrapMulti(
       plaintext: file?.url ?? plaintext,
       senderPrivkey: AppSettings.instance.myPrivkey,
       senderPubkey: myPubkey,

@@ -83,6 +83,43 @@ class Nip17Isolate {
     );
   }
 
+  /// Same contract as [Nip17.wrapMulti], but the CPU-heavy work runs off the
+  /// UI isolate. One send wraps the same rumor for the receiver and for
+  /// ourselves, which is four ECDH multiplications and four signatures.
+  static Future<List<Nip17Wrapped>> wrapMulti({
+    required String plaintext,
+    required String senderPrivkey,
+    required String senderPubkey,
+    required List<String> receiverPubkeys,
+    String? rumorReceiverPubkey,
+    String? replyToId,
+    int? forcedTimestampSec,
+    int kind = Nip17.kindRumor,
+    List<List<String>>? customTags,
+  }) async {
+    final results = await compute(_wrapMultiInIsolate, <String, dynamic>{
+      'plaintext': plaintext,
+      'senderPrivkey': senderPrivkey,
+      'senderPubkey': senderPubkey,
+      'receiverPubkeys': receiverPubkeys,
+      'rumorReceiverPubkey': rumorReceiverPubkey,
+      'replyToId': replyToId,
+      'forcedTimestampSec': forcedTimestampSec,
+      'kind': kind,
+      'customTags': customTags,
+    });
+
+    return <Nip17Wrapped>[
+      for (final r in results as List)
+        Nip17Wrapped(
+          giftWrap: Map<String, dynamic>.from((r as Map)['giftWrap'] as Map),
+          giftWrapId: r['giftWrapId'] as String,
+          rumorId: r['rumorId'] as String,
+          rumorTimestamp: r['rumorTimestamp'] as int,
+        ),
+    ];
+  }
+
   /// Same contract as [Nip17.unwrap], but the CPU-heavy work runs off the UI
   /// isolate.
   static Future<Nip17Result> unwrap({
@@ -170,6 +207,35 @@ Future<Map<String, dynamic>> _wrapInIsolate(Map<String, dynamic> args) async {
     'rumorId': wrapped.rumorId,
     'rumorTimestamp': wrapped.rumorTimestamp,
   };
+}
+
+Future<List<Map<String, dynamic>>> _wrapMultiInIsolate(
+    Map<String, dynamic> args) async {
+  final wrapped = await Nip17.wrapMulti(
+    plaintext: args['plaintext'] as String,
+    senderPrivkey: args['senderPrivkey'] as String,
+    senderPubkey: args['senderPubkey'] as String,
+    receiverPubkeys: (args['receiverPubkeys'] as List).cast<String>(),
+    rumorReceiverPubkey: args['rumorReceiverPubkey'] as String?,
+    replyToId: args['replyToId'] as String?,
+    forcedTimestampSec: args['forcedTimestampSec'] as int?,
+    kind: args['kind'] as int,
+    customTags: (args['customTags'] as List?)
+        ?.map<List<String>>(
+          (tag) => (tag as List).map((value) => value.toString()).toList(),
+        )
+        .toList(),
+  );
+
+  return <Map<String, dynamic>>[
+    for (final w in wrapped)
+      <String, dynamic>{
+        'giftWrap': w.giftWrap,
+        'giftWrapId': w.giftWrapId,
+        'rumorId': w.rumorId,
+        'rumorTimestamp': w.rumorTimestamp,
+      },
+  ];
 }
 
 Future<List<Map<String, dynamic>?>> _unwrapBatchInIsolate(
