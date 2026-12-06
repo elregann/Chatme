@@ -163,7 +163,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
   // slides, so it must never decide whether a focus change is needed.
   bool _wantsKeyboard = false;
   // Guards the silent caret refocus: it must not be read as a keyboard request.
-  bool _isRestoringEmojiCaret = false;
+  bool _isRestoringComposerCaret = false;
 
   // Whether the panel is mounted. Changing it rebuilds only the dock, so the
   // panel can leave at the end of the keyboard animation without rebuilding
@@ -415,7 +415,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
   }
 
   void _handleComposerFocusChanged() {
-    if (!mounted || _isRestoringEmojiCaret) return;
+    if (!mounted || _isRestoringComposerCaret) return;
     if (_focusNode.hasFocus && _isAttachmentPanelOpen) {
       // The user tapped the field: give the keyboard its place back.
       _closeAttachmentPanel(keepFocus: true);
@@ -436,7 +436,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
       _wantsKeyboard = false;
       setState(() => _isEmojiPanelClosing = false);
       _emojiRevealController.value = 1.0;
-      _restoreEmojiCaretSilently();
+      _restoreComposerCaretSilently();
       return;
     }
     if (_isEmojiPanelOpen) {
@@ -475,25 +475,31 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
       );
     }
 
-    _restoreEmojiCaretSilently();
+    _restoreComposerCaretSilently();
   }
 
   // Bring the caret back without a keyboard token: the field stays focused so
   // it looks alive, while the custom node keeps the IME connection shut. The
   // refocus frame has no panel-state guard, because a fast tap may change that
   // state in between and dropping the refocus would lose the caret.
-  void _restoreEmojiCaretSilently() {
+  //
+  // [allowWithoutPanel] lets a caller ask for the caret right after closing
+  // the last panel: the field should stay alive even though no panel is open.
+  void _restoreComposerCaretSilently({bool allowWithoutPanel = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_isEmojiPanelOpen) return;
+      if (!mounted) return;
+      if (!allowWithoutPanel && !_isEmojiPanelOpen && !_isAttachmentPanelOpen) {
+        return;
+      }
       _focusNode.unfocus();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        _isRestoringEmojiCaret = true;
+        _isRestoringComposerCaret = true;
         // A tap may have asked for the keyboard between the two frames.
         if (_wantsKeyboard) _focusNode.allowKeyboardOnNextFocus();
         _focusNode.requestFocus();
         scheduleMicrotask(() {
-          _isRestoringEmojiCaret = false;
+          _isRestoringComposerCaret = false;
         });
       });
     });
@@ -894,6 +900,9 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
         _collapseAttachmentPanel();
       } else {
         _closeAttachmentPanel();
+        // The panel is gone, but the composer should keep its caret without
+        // asking the keyboard to come back.
+        _restoreComposerCaretSilently(allowWithoutPanel: true);
       }
       return;
     }
@@ -915,6 +924,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     });
 
     _startRecentMediaLoadIfNeeded();
+    _restoreComposerCaretSilently();
   }
 
   void _expandAttachmentPanel() {
