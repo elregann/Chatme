@@ -211,9 +211,16 @@ class ChatManager {
 
   // ------------------------------------------------------------------ Read
 
+  /// Test hook: fired every time [messagesForChatSync] scans the message box.
+  /// Lets a test count redundant scans (for example while the keyboard
+  /// animates). Always null in production.
+  @visibleForTesting
+  static void Function()? debugOnMessagesForChatSyncScan;
+
   /// Messages of one chat, oldest first. Synchronous: a non-lazy Hive box
   /// caches every value in memory after open.
   List<ChatMessage> messagesForChatSync(String chatKey) {
+    debugOnMessagesForChatSyncScan?.call();
     try {
       final prefix = '$chatKey$messageKeySeparator';
       final out = <ChatMessage>[];

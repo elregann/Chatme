@@ -109,6 +109,12 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
 
   List<ChatMessage> _cachedMessages = [];
   int _previousMessageCount = -1;
+  // True when the chat box has new content since the last read. The list only
+  // re-scans the box while this is set, so a composer inset change (for
+  // example every frame of the keyboard animation) reuses the cached list.
+  bool _messagesDirty = true;
+  ValueListenable<Box<ChatMessage>>? _chatMessagesListenable;
+  String? _chatMessagesListenableKey;
 
   bool _isSending = false;
   bool _hasText = false;
@@ -591,6 +597,10 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     _recentMediaItems.dispose();
     _recentMediaExpectedCount.dispose();
 
+    _chatMessagesListenable?.removeListener(_handleChatMessagesChanged);
+    _chatMessagesListenable = null;
+    _chatMessagesListenableKey = null;
+
     _anchoredController.itemPositions.removeListener(_handlePositionsChanged);
     _anchoredController.dispose();
     _scrollController.dispose();
@@ -603,6 +613,26 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     _messageController.dispose();
 
     super.dispose();
+  }
+
+  /// Marks the cached list stale when this chat's box changes. The room still
+  /// rebuilds from [ChatManager.chatMessagesListenable]; this only tells the
+  /// list builder that it is worth re-reading the box.
+  void _handleChatMessagesChanged() {
+    _messagesDirty = true;
+  }
+
+  /// Keeps a single listener on the same filtered listenable the list uses, so
+  /// writes to this chat mark the cache stale. Rebinds only if the chat key
+  /// changes (account switch).
+  void _bindChatMessagesListenable(String chatKey) {
+    if (_chatMessagesListenableKey == chatKey) return;
+    _chatMessagesListenable?.removeListener(_handleChatMessagesChanged);
+    _chatMessagesListenable =
+        ChatManager.instance.chatMessagesListenable(chatKey);
+    _chatMessagesListenable!.addListener(_handleChatMessagesChanged);
+    _chatMessagesListenableKey = chatKey;
+    _messagesDirty = true;
   }
 
   void _handlePositionsChanged() {
@@ -1450,6 +1480,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     String displayName = AppSettings.getContactDisplayName(currentContact);
 
     final chatKey = ChatManager.instance.getChatKey(AppSettings.instance.myPubkey, widget.contact.pubkey);
+    _bindChatMessagesListenable(chatKey);
 
     const headerColor = ChatmeColors.surfaceBase;
     const headerTextColor = ChatmeColors.textPrimary;
@@ -1616,10 +1647,18 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
                                           }
                                           _lastChatListBottomInset = bottomInset;
 
-                                          final List<ChatMessage> messages =
-                                              ChatManager.instance.messagesForChatSync(chatKey);
-                                          messages.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-                                          _cachedMessages = messages;
+                                          // Re-read the box only when this chat
+                                          // actually changed. The keyboard
+                                          // animation changes [bottomInset]
+                                          // every frame and must not pay for a
+                                          // full box scan and sort each time.
+                                          if (_messagesDirty) {
+                                            final List<ChatMessage> messages =
+                                                ChatManager.instance.messagesForChatSync(chatKey);
+                                            messages.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+                                            _cachedMessages = messages;
+                                            _messagesDirty = false;
+                                          }
 
                                           final int newCount = _cachedMessages.length;
                                           if (_previousMessageCount >= 0 && newCount > _previousMessageCount) {
