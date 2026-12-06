@@ -12,6 +12,7 @@ import 'call_overlay.dart';
 import 'call_manager.dart';
 import 'package:flutter/services.dart';
 import 'services/app_settings.dart';
+import 'services/chat_drafts.dart';
 import 'services/chatme_toast.dart';
 import 'story/story_manager.dart';
 import 'story/story_prepare_page.dart';
@@ -378,11 +379,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 child: ValueListenableBuilder<Box<Contact>>(
                 valueListenable: Hive.box<Contact>('contacts').listenable(),
                 builder: (context, contactBox, _) {
-                  return ValueListenableBuilder(
-                    // Registry listenable: one rebuild of the chat list per
-                    // flushed batch (the registry is touched once per chat).
-                    valueListenable: Hive.box('chats').listenable(),
-                    builder: (context, Box chatRegistry, _) {
+                  // One rebuild per flushed chat batch or draft change; drafts
+                  // are read straight from the box below.
+                  return AnimatedBuilder(
+                    animation: Listenable.merge([
+                      Hive.box('chats').listenable(),
+                      ChatDrafts.revision,
+                    ]),
+                    builder: (context, _) {
                       final myPubkey = AppSettings.instance.myPubkey;
                       final contactList = contactBox.values.toList();
 
@@ -430,8 +434,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
                           }
                         }
 
+                        final String? draft = ChatDrafts.read(contact.pubkey);
+
                         if ((contact.lastChatTime > 0 ||
-                                contact.lastMessage.isNotEmpty) &&
+                                contact.lastMessage.isNotEmpty ||
+                                draft != null) &&
                             (_searchQuery.isEmpty || nameMatches)) {
                           chatPreviews.add({
                             'contact': contact,
@@ -587,17 +594,58 @@ class _ChatsScreenState extends State<ChatsScreen> {
     );
   }
 
+  Widget _buildPreviewText({
+    required String? draft,
+    required String text,
+    required bool isMissedCall,
+  }) {
+    final TextStyle baseStyle = TextStyle(
+      fontSize: 14,
+      color: isMissedCall
+          ? ChatmeColors.statusDanger
+          : ChatmeColors.textSecondary,
+    );
+
+    if (draft == null) {
+      return Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: baseStyle,
+      );
+    }
+
+    // Only the label is accented; the draft itself reads like a normal preview.
+    return Text.rich(
+      TextSpan(
+        children: [
+          const TextSpan(
+            text: 'Draft:',
+            style: TextStyle(color: ChatmeColors.accentPrimary),
+          ),
+          TextSpan(text: ' $draft'),
+        ],
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: baseStyle,
+    );
+  }
+
   Widget _buildContactItem(Contact contact, ChatMessage? lastMsg) {
     final myPubkey = AppSettings.instance.myPubkey;
     final String displayName = AppSettings.getContactDisplayName(contact);
 
     final isMe = lastMsg?.senderPubkey == myPubkey;
+    final String? draft = ChatDrafts.read(contact.pubkey);
 
-    final String rawMessageText = lastMsg != null
-        ? lastMsg.plaintext
-        : (contact.lastMessage.isNotEmpty
-            ? contact.lastMessage
-            : 'Tap to start chatting');
+    final String rawMessageText = draft != null
+        ? 'Draft: $draft'
+        : (lastMsg != null
+            ? lastMsg.plaintext
+            : (contact.lastMessage.isNotEmpty
+                ? contact.lastMessage
+                : 'Tap to start chatting'));
 
     final bool isCall = rawMessageText.startsWith('[CALL]:');
     IconData? callIcon;
@@ -676,16 +724,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
               const SizedBox(width: 6),
             ],
             Expanded(
-              child: Text(
-                isCall ? callLabel : rawMessageText,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: isCall && rawMessageText.contains(':missed:')
-                      ? ChatmeColors.statusDanger
-                      : ChatmeColors.textSecondary,
-                ),
+              child: _buildPreviewText(
+                draft: draft,
+                text: isCall ? callLabel : rawMessageText,
+                isMissedCall:
+                    isCall && rawMessageText.contains(':missed:'),
               ),
             ),
           ],
@@ -812,6 +855,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       final myPubkey = AppSettings.instance.myPubkey;
       final chatKey = ChatManager.instance.getChatKey(myPubkey, contact.pubkey);
       await ChatManager.instance.deleteChatHistory(chatKey);
+      ChatDrafts.clear(contact.pubkey);
       if (!contact.isSaved) {
         await Hive.box<Contact>('contacts').delete(contact.pubkey);
       }

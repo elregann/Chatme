@@ -17,6 +17,7 @@ import 'relay_manager.dart';
 import 'chat_manager.dart';
 import 'services/app_settings.dart';
 import 'services/chat_reply.dart';
+import 'services/chat_drafts.dart';
 import 'services/chatme_toast.dart';
 import 'models/contact.dart';
 import 'models/chat_message.dart';
@@ -130,6 +131,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
   ChatScreenHandle? _chatHandle;
 
   Timer? _previewDebounce;
+  Timer? _draftSaveTimer;
   String? _composerUrl;
   String? _dismissedUrl;
   LinkPreviewData? _composerPreview;
@@ -209,6 +211,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     // A valid selection keeps EditableText from calling requestKeyboard() while
     // repairing an invalid one on the first quiet focus.
     _messageController.selection = const TextSelection.collapsed(offset: 0);
+    _restoreDraft();
     _emojiRevealController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 180),
@@ -342,6 +345,11 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     if (_isRecording &&
         (state == AppLifecycleState.paused || state == AppLifecycleState.hidden)) {
       _cancelRecording();
+    }
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      // Flush a pending debounce before the OS can stop the process.
+      _saveDraft(notifyList: true);
     }
   }
 
@@ -594,6 +602,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     stopVoicePlayer();
     _recordTicker?.cancel();
     cancelVoiceRecording();
+    _saveDraft(notifyList: true);
 
     widget.relayManager.currentlyChattingWith = null;
     NotificationHandler.activeChatPubkey = null;
@@ -853,6 +862,37 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
   void _onTextPresenceChanged() {
     final has = _messageController.text.trim().isNotEmpty;
     if (has != _hasText) setState(() => _hasText = has);
+    _scheduleDraftSave();
+  }
+
+  /// Restores the text before the composer asks for the caret, with the caret
+  /// at the end so reopening a draft feels like continuing the same message.
+  void _restoreDraft() {
+    final draft = ChatDrafts.read(widget.contact.pubkey);
+    if (draft == null) return;
+    _messageController.value = TextEditingValue(
+      text: draft,
+      selection: TextSelection.collapsed(offset: draft.length),
+    );
+    _hasText = true;
+  }
+
+  void _scheduleDraftSave() {
+    _draftSaveTimer?.cancel();
+    _draftSaveTimer = Timer(
+      const Duration(milliseconds: 400),
+      () => _saveDraft(),
+    );
+  }
+
+  void _saveDraft({bool notifyList = false}) {
+    _draftSaveTimer?.cancel();
+    _draftSaveTimer = null;
+    ChatDrafts.write(
+      widget.contact.pubkey,
+      _messageController.text,
+      notify: notifyList,
+    );
   }
 
   bool get _callBusy {
@@ -1360,6 +1400,8 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     final replyContent = _replyingTo?.plaintext;
     final replySenderPubkey = _replyingTo?.senderPubkey;
 
+    _draftSaveTimer?.cancel();
+    ChatDrafts.clear(widget.contact.pubkey);
     _messageController.clear();
     setState(() {
       _isSending = true;
