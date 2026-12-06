@@ -138,6 +138,9 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
   // Attachment panel <-> keyboard dock. Items are published before their
   // thumbnails resolve so tapping the clip never waits on the gallery.
   bool _isAttachmentPanelOpen = false;
+  // While the keyboard takes the dock back, the panel stays mounted behind it
+  // so the composer never steps down through an empty frame.
+  bool _isAttachmentPanelClosing = false;
   // The dock keeps this compact height in both states. Expanding only grows a
   // sheet above the composer, so the input bar never moves.
   double _attachmentPanelHeight = 0.0;
@@ -145,6 +148,8 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
   bool _attachmentPanelExpanded = false;
   late final AnimationController _attachmentSheetController;
   final ValueNotifier<bool> _attachmentPanelMounted = ValueNotifier<bool>(false);
+  int _attachmentPanelCloseToken = 0;
+  Timer? _attachmentPanelCloseTimer;
   final ScrollController _recentMediaScrollController = ScrollController();
   final ValueNotifier<List<RecentMediaItem>> _recentMediaItems =
       ValueNotifier<List<RecentMediaItem>>(const <RecentMediaItem>[]);
@@ -412,13 +417,18 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     if (KeyboardHeight.valid(height) == null) return;
     _rememberKeyboardHeight(height);
     if (_isEmojiPanelOpen && _isEmojiPanelClosing) _finishEmojiPanelDismiss();
+    if (_isAttachmentPanelOpen && _isAttachmentPanelClosing) {
+      _finishAttachmentPanelDismiss();
+    }
   }
 
   void _handleComposerFocusChanged() {
     if (!mounted || _isRestoringComposerCaret) return;
     if (_focusNode.hasFocus && _isAttachmentPanelOpen) {
-      // The user tapped the field: give the keyboard its place back.
-      _closeAttachmentPanel(keepFocus: true);
+      // The user tapped the field: give the keyboard its place back without
+      // dropping the panel first. Already-closing is fine, the request is the
+      // same and must not restart the cycle.
+      if (!_isAttachmentPanelClosing) _openKeyboardFromAttachmentPanel();
       return;
     }
     if (_focusNode.hasFocus && _isEmojiPanelOpen && !_isEmojiPanelClosing) {
@@ -594,6 +604,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     _scrollIdleTimer?.cancel();
     _previewDebounce?.cancel();
     _emojiPanelCloseTimer?.cancel();
+    _attachmentPanelCloseTimer?.cancel();
     _keyboardSettleTimer?.cancel();
     _emojiPanelMounted.dispose();
     _emojiRevealController.dispose();
@@ -911,9 +922,12 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     _wantsKeyboard = false;
     _focusNode.unfocus();
 
+    _attachmentPanelCloseToken++;
+    _attachmentPanelCloseTimer?.cancel();
     _attachmentPanelMounted.value = true;
     setState(() {
       _isAttachmentPanelOpen = true;
+      _isAttachmentPanelClosing = false;
       _attachmentPanelExpanded = false;
       _attachmentPanelExpandedHeight = 0;
       _attachmentSheetController.value = 0.0;
@@ -956,35 +970,89 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     );
   }
 
-  void _closeAttachmentPanel({bool keepFocus = false}) {
+  void _closeAttachmentPanel() {
     if (!_isAttachmentPanelOpen) return;
+    _attachmentPanelCloseToken++;
+    _attachmentPanelCloseTimer?.cancel();
+    _attachmentPanelCloseTimer = null;
     _attachmentSheetController.value = 0.0;
     setState(() {
       _isAttachmentPanelOpen = false;
+      _isAttachmentPanelClosing = false;
       _attachmentPanelExpanded = false;
       _attachmentPanelExpandedHeight = 0;
     });
     _attachmentPanelMounted.value = false;
-    if (!keepFocus) {
-      _wantsKeyboard = false;
-      _focusNode.unfocus();
-    }
+    _wantsKeyboard = false;
+    _focusNode.unfocus();
   }
 
-  void _openKeyboardFromAttachmentPanel() {
-    _closeAttachmentPanel(keepFocus: true);
+  // The field was tapped while the media panel owned the dock. Keep the panel
+  // mounted (and the dock tall) until the keyboard has actually arrived, then
+  // unmount it: the same shape as the emoji -> keyboard hand-off.
+  //
+  // [fromTap] matters because TextField's own tap handler already calls
+  // requestKeyboard() before onTap runs. When the field is focused (the caret
+  // is kept by the panel) that opens the IME without a focus change, so
+  // unfocusing here would hide it and open a visible second keyboard.
+  void _openKeyboardFromAttachmentPanel({bool fromTap = false}) {
+    if (!mounted) return;
+    if (!_isAttachmentPanelOpen) {
+      _focusComposer();
+      return;
+    }
+    if (_isAttachmentPanelClosing) {
+      _focusComposer();
+      return;
+    }
+
+    final token = ++_attachmentPanelCloseToken;
+    _attachmentSheetController.value = 0.0;
+    setState(() {
+      _isAttachmentPanelClosing = true;
+      _attachmentPanelExpanded = false;
+      _attachmentPanelExpandedHeight = 0;
+    });
     _wantsKeyboard = true;
+
     if (!_focusNode.hasFocus) {
       _focusNode.allowKeyboardOnNextFocus();
       _focusNode.requestFocus();
-      return;
+    } else if (!fromTap) {
+      // A focus gained without the tap already asking for the IME needs the
+      // fresh focus change the custom node requires before it lets it open.
+      _focusNode.unfocus();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || token != _attachmentPanelCloseToken) return;
+        if (_wantsKeyboard) _focusNode.allowKeyboardOnNextFocus();
+        _focusNode.requestFocus();
+      });
     }
-    _focusNode.unfocus();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      if (_wantsKeyboard) _focusNode.allowKeyboardOnNextFocus();
-      _focusNode.requestFocus();
+
+    // Safety net for when no keyboard ever shows up (hardware keyboard).
+    _attachmentPanelCloseTimer?.cancel();
+    _attachmentPanelCloseTimer = Timer(const Duration(milliseconds: 700), () {
+      if (!mounted || token != _attachmentPanelCloseToken) return;
+      if (_keyboardInsetBottom > 0) return;
+      _finishAttachmentPanelDismiss();
     });
+  }
+
+  // Called once the keyboard stopped moving (or never came). Until then the
+  // panel keeps the dock at its height, so the composer does not move.
+  void _finishAttachmentPanelDismiss() {
+    if (!mounted || !_isAttachmentPanelOpen) return;
+    _attachmentPanelCloseToken++;
+    _attachmentPanelCloseTimer?.cancel();
+    _attachmentPanelCloseTimer = null;
+    _attachmentSheetController.value = 0.0;
+    setState(() {
+      _isAttachmentPanelOpen = false;
+      _isAttachmentPanelClosing = false;
+      _attachmentPanelExpanded = false;
+      _attachmentPanelExpandedHeight = 0;
+    });
+    _attachmentPanelMounted.value = false;
   }
 
   Future<void> _startRecentMediaLoadIfNeeded() async {
@@ -2189,7 +2257,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
                         focusNode: _focusNode,
                         onTap: () {
                           if (_isAttachmentPanelOpen) {
-                            _openKeyboardFromAttachmentPanel();
+                            _openKeyboardFromAttachmentPanel(fromTap: true);
                             return;
                           }
                           _wantsKeyboard = true;
