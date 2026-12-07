@@ -6,10 +6,15 @@ import 'package:flutter/services.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../../chat_manager.dart';
 import '../../core/theme/chatme_colors.dart';
+import '../../core/utils/debug_logger.dart';
 import '../../core/utils/key_utils.dart';
+import '../../core/utils/shortcut_helper.dart';
 import '../../models/contact.dart';
 import '../../relay_manager.dart';
 import '../../services/app_settings.dart';
+import '../../services/profile_meta_store.dart';
+import '../../widgets/chatme_menu.dart';
+import '../../widgets/confirm_dialog.dart';
 import '../../widgets/user_avatar.dart';
 import '../../widgets/profile_photo_viewer.dart';
 import '../../widgets/media_history_grid.dart';
@@ -49,6 +54,111 @@ class ContactProfilePage extends StatelessWidget {
     );
   }
 
+  String _resolveUsername(Contact current) {
+    final global = current.globalId?.trim() ?? '';
+    if (global.isNotEmpty &&
+        !Contact.isPlaceholderName(global, current.pubkey)) {
+      return global.startsWith('@') ? global.substring(1) : global;
+    }
+    final fallback = AppSettings.getContactDisplayName(current).trim();
+    return fallback.startsWith('@') ? fallback.substring(1) : fallback;
+  }
+
+  Future<void> _showSaveContactDialog(
+      BuildContext context, Contact current) async {
+    final contactsBox = Hive.box<Contact>('contacts');
+    final targetContact = contactsBox.get(current.pubkey) ?? current;
+    final nameController =
+        TextEditingController(text: targetContact.isSaved ? targetContact.name : '');
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        void save() {
+          final name = nameController.text.trim();
+          if (name.isEmpty) return;
+          targetContact.name = name;
+          targetContact.isSaved = true;
+          contactsBox.put(targetContact.pubkey, targetContact).then((_) async {
+            await ShortcutHelper.pushConversationShortcut(
+              id: targetContact.pubkey,
+              name: targetContact.displayName,
+              avatarBytes: null,
+            );
+            HapticFeedback.lightImpact();
+            if (dialogContext.mounted) {
+              Navigator.pop(dialogContext);
+            }
+          });
+        }
+
+        return AlertDialog(
+          title: Text(targetContact.isSaved ? 'Rename contact' : 'Save contact'),
+          content: TextField(
+            controller: nameController,
+            autofocus: true,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => save(),
+            decoration: const InputDecoration(
+              hintText: 'Enter name',
+              border: InputBorder.none,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            TextButton(onPressed: save, child: const Text('Save')),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _deleteContact(BuildContext context, Contact current) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Remove contact?',
+      message:
+          '${current.name} will be removed from your contacts. Chat history will remain.',
+      confirmLabel: 'Remove',
+    );
+
+    if (!confirmed) return;
+
+    final contactsBox = Hive.box<Contact>('contacts');
+    var lookup = const DirectoryIdentityLookup.failed();
+    try {
+      lookup = await AppSettings.lookupDirectoryIdentity(current.pubkey);
+    } catch (_) {}
+
+    final globalName = lookup.isFound ? lookup.name : null;
+    final newName = globalName ?? '';
+    current.isSaved = false;
+    current.name = newName;
+    if (lookup.isDefinitive) {
+      current.globalId = globalName;
+    }
+
+    if (current.lastMessage.isNotEmpty || newName.isNotEmpty) {
+      await contactsBox.put(current.pubkey, current);
+
+      if (newName.isEmpty) {
+        await ProfileMetaStore.forget(current.pubkey);
+        relayManager.refreshProfileSubscription();
+      }
+
+      await ShortcutHelper.pushConversationShortcut(
+        id: current.pubkey,
+        name: current.displayName,
+        avatarBytes: null,
+      );
+    } else {
+      await contactsBox.delete(current.pubkey);
+    }
+    DebugLogger.log('[Contact] Removed: ${current.pubkey}', type: 'UI');
+  }
+
   Widget _buildPage(BuildContext context, Contact current) {
     const bgColor = ChatmeColors.backgroundPrimary;
     const cardColor = ChatmeColors.surfaceMenu;
@@ -56,8 +166,10 @@ class ContactProfilePage extends StatelessWidget {
     const textSecondary = ChatmeColors.textSecondary;
     const textPrimary = ChatmeColors.textPrimary;
     final displayName = AppSettings.getContactDisplayName(current);
+    final username = _resolveUsername(current);
     final nprofile =
         KeyUtils.toNprofile(current.pubkey, relays: RelayManager.dmInboxRelays);
+    final npub = KeyUtils.toNpub(current.pubkey);
 
     const pillColor = ChatmeColors.accentPrimary;
     final tabBar = Container(
@@ -104,21 +216,28 @@ class ContactProfilePage extends StatelessWidget {
             onPressed: () => Navigator.pop(context),
           ),
           actions: [
-            IconButton(
-              icon: const Icon(Icons.qr_code_2_rounded,
-                  color: textPrimary, size: 26),
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => QrCodePage(
-                    pubkey: current.pubkey,
-                    name: displayName,
-                    relayManager: relayManager,
-                  ),
+            ChatmeMenuButton<String>(
+              icon: const Icon(Icons.more_vert, color: textPrimary),
+              entries: [
+                ChatmeMenuEntry(
+                  value: 'save_rename',
+                  label: current.isSaved ? 'Rename' : 'Save Contact',
                 ),
-              ),
+                if (current.isSaved)
+                  const ChatmeMenuEntry(
+                    value: 'remove',
+                    label: 'Remove contact',
+                  ),
+              ],
+              onSelected: (value) {
+                if (value == 'save_rename') {
+                  _showSaveContactDialog(context, current);
+                } else if (value == 'remove') {
+                  _deleteContact(context, current);
+                }
+              },
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 4),
           ],
         ),
         body: NestedScrollView(
@@ -149,41 +268,52 @@ class ContactProfilePage extends StatelessWidget {
                         color: textPrimary,
                       ),
                     ),
-                    if (current.chatmeHandle != null) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        current.chatmeHandle!,
-                        style:
-                            const TextStyle(fontSize: 13, color: textSecondary),
-                      ),
-                    ] else ...[
-                      const SizedBox(height: 4),
-                      // Only the Chatme directory can confirm a
-                      // `name@chatme` handle. Without that confirmation the
-                      // honest label is that this is a Nostr profile.
-                      const Text(
-                        'Nostr user',
-                        style: TextStyle(fontSize: 13, color: textSecondary),
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                    _CopyChip(
-                      label: _shorten(nprofile),
-                      value: nprofile,
-                      cardColor: cardColor,
-                      borderColor: borderColor,
-                      textColor: textSecondary,
-                    ),
-                    const SizedBox(height: 8),
-                    _CopyChip(
-                      label: KeyUtils.formatDisplayName(current.pubkey),
-                      value: KeyUtils.toNpub(current.pubkey),
-                      cardColor: cardColor,
-                      borderColor: borderColor,
-                      textColor: textSecondary,
-                    ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 6),
                     ProfileBioBuilder(pubkey: current.pubkey),
+                    const SizedBox(height: 14),
+                    _IdentityQrCard(
+                      username: username,
+                      cardColor: cardColor,
+                      borderColor: borderColor,
+                      textPrimary: textPrimary,
+                      textSecondary: textSecondary,
+                      onQrTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => QrCodePage(
+                            pubkey: current.pubkey,
+                            name: displayName,
+                            relayManager: relayManager,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _CopyBox(
+                            label: 'nprofile',
+                            value: nprofile,
+                            cardColor: cardColor,
+                            borderColor: borderColor,
+                            textPrimary: textPrimary,
+                            textSecondary: textSecondary,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _CopyBox(
+                            label: 'npub',
+                            value: npub,
+                            cardColor: cardColor,
+                            borderColor: borderColor,
+                            textPrimary: textPrimary,
+                            textSecondary: textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -246,24 +376,98 @@ class ContactProfilePage extends StatelessWidget {
   }
 }
 
-String _shorten(String value) {
-  if (value.length <= 24) return value;
-  return '${value.substring(0, 14)}...${value.substring(value.length - 8)}';
+class _IdentityQrCard extends StatelessWidget {
+  final String username;
+  final Color cardColor;
+  final Color borderColor;
+  final Color textPrimary;
+  final Color textSecondary;
+  final VoidCallback onQrTap;
+
+  const _IdentityQrCard({
+    required this.username,
+    required this.cardColor,
+    required this.borderColor,
+    required this.textPrimary,
+    required this.textSecondary,
+    required this.onQrTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderColor, width: 0.5),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '@$username',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: textPrimary,
+                    height: 1.2,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'username',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: textSecondary,
+                    height: 1.2,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          GestureDetector(
+            onTap: onQrTap,
+            behavior: HitTestBehavior.opaque,
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Icon(
+                Icons.qr_code_2_rounded,
+                size: 24,
+                color: textPrimary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
-class _CopyChip extends StatelessWidget {
+class _CopyBox extends StatelessWidget {
   final String label;
   final String value;
   final Color cardColor;
   final Color borderColor;
-  final Color textColor;
+  final Color textPrimary;
+  final Color textSecondary;
 
-  const _CopyChip({
+  const _CopyBox({
     required this.label,
     required this.value,
     required this.cardColor,
     required this.borderColor,
-    required this.textColor,
+    required this.textPrimary,
+    required this.textSecondary,
   });
 
   @override
@@ -274,18 +478,24 @@ class _CopyChip extends StatelessWidget {
         HapticFeedback.lightImpact();
       },
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
           color: cardColor,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(color: borderColor, width: 0.5),
         ),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(label, style: TextStyle(fontSize: 12, color: textColor)),
-            const SizedBox(width: 6),
-            Icon(Icons.copy_rounded, size: 12, color: textColor),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: textPrimary,
+              ),
+            ),
+            Icon(Icons.copy_rounded, size: 15, color: textSecondary),
           ],
         ),
       ),

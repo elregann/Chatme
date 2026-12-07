@@ -29,13 +29,11 @@ import 'ui/chat_image_crop_page.dart';
 import 'ui/chat_video_trim_page.dart';
 import 'widgets/user_avatar.dart';
 import 'ui/contacts/contact_profile.dart';
-import 'core/utils/shortcut_helper.dart';
 import 'core/utils/temp_id.dart';
 import 'services/link_preview_service.dart';
 import 'services/recent_media.dart';
 import 'widgets/message_bubble.dart';
 import 'widgets/message_highlight.dart';
-import 'widgets/chatme_menu.dart';
 import 'widgets/chat_media_attachment_panel.dart';
 import 'widgets/chat_composer_layout.dart';
 import 'widgets/confirm_dialog.dart';
@@ -1659,6 +1657,10 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
         titleSpacing: 0,
         actions: [
           IconButton(
+            icon: const Icon(Icons.videocam_outlined, color: headerTextColor),
+            onPressed: () {},
+          ),
+          IconButton(
             icon: const Icon(Icons.phone_outlined, color: headerTextColor),
             onPressed: () {
               final String pubkey = widget.contact.pubkey;
@@ -1677,19 +1679,6 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
                   );
                 }
               });
-            },
-          ),
-          ChatmeMenuButton<String>(
-            icon: const Icon(Icons.more_vert, color: headerTextColor),
-            entries: [
-              ChatmeMenuEntry(
-                value: 'save_rename',
-                icon: widget.contact.isSaved ? Icons.edit_outlined : Icons.person_add_alt_1_outlined,
-                label: widget.contact.isSaved ? 'Rename' : 'Save Contact',
-              ),
-            ],
-            onSelected: (value) {
-              if (value == 'save_rename') _showSaveContactDialog();
             },
           ),
         ],
@@ -2775,57 +2764,6 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
                 ]
             )
         )
-    );
-  }
-
-  Future<void> _showSaveContactDialog() async {
-    final contactsBox = Hive.box<Contact>('contacts');
-    final targetContact = contactsBox.get(widget.contact.pubkey) ?? widget.contact;
-    final nameController = TextEditingController(text: targetContact.isSaved ? targetContact.name : "");
-    await showDialog(
-      context: context,
-      builder: (dialogContext) {
-        void save() {
-          final name = nameController.text.trim();
-          if (name.isEmpty) return;
-          targetContact.name = name;
-          targetContact.isSaved = true;
-          Hive.box<Contact>('contacts').put(targetContact.pubkey, targetContact).then((_) async {
-            await ShortcutHelper.pushConversationShortcut(
-              id: targetContact.pubkey,
-              name: targetContact.displayName,
-              avatarBytes: null,
-            );
-
-            HapticFeedback.lightImpact();
-            if (dialogContext.mounted) {
-              setState(() {});
-              Navigator.pop(dialogContext);
-            }
-          });
-        }
-
-        return AlertDialog(
-          title: Text(targetContact.isSaved ? 'Rename contact' : 'Save contact'),
-          content: TextField(
-            controller: nameController,
-            autofocus: true,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => save(),
-            decoration: const InputDecoration(
-              hintText: 'Enter name',
-              border: InputBorder.none,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
-            ),
-            TextButton(onPressed: save, child: const Text('Save')),
-          ],
-        );
-      },
     );
   }
 

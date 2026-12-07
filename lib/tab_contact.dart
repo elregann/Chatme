@@ -364,8 +364,8 @@ class _ContactsScreenState extends State<ContactsScreen> {
                                 ),
                                 title: Text(res['username'] ?? ''),
                                 subtitle: Text(
-                                  '${res['source'] ?? 'Chatme'} · '
-                                  '${AppSettings.formatDisplayName(res['pubkey'] ?? '')}',
+                                  AppSettings.formatDisplayName(
+                                      res['pubkey'] ?? ''),
                                   style: const TextStyle(
                                       fontFamily: 'monospace', fontSize: 11),
                                 ),
