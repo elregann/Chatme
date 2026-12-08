@@ -9,6 +9,7 @@ import 'dart:io';
 import 'dart:math';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path_provider/path_provider.dart';
+import '../../calls/call_media_type.dart';
 import 'notification_entry.dart';
 
 /// One encrypted gift wrap waiting for the main isolate to verify and persist.
@@ -28,11 +29,13 @@ class MissedCallNote {
   final String peerPubkey;
   final String eventId;
   final int timestampMs;
+  final CallMediaType mediaType;
 
   const MissedCallNote({
     required this.peerPubkey,
     required this.eventId,
     required this.timestampMs,
+    this.mediaType = CallMediaType.voice,
   });
 }
 
@@ -276,14 +279,20 @@ class BgInbox {
   ///
   /// The push id is stored with the note so startup can match it to the bubble
   /// written by the relay teardown instead of relying on a time window.
+  /// Video notes get a `~v` suffix on the id. Voice notes keep the exact name
+  /// older builds wrote, so an upgrade still reads every pending call.
+  static const String _videoMissedSuffix = '~v';
+
   static Future<void> recordMissedCall(
     String peer, {
     required String eventId,
+    CallMediaType mediaType = CallMediaType.voice,
   }) async {
+    final suffix = mediaType.isVideo ? _videoMissedSuffix : '';
     final name = _markerName(
       'm',
       peer,
-      '${DateTime.now().millisecondsSinceEpoch}_$eventId',
+      '${DateTime.now().millisecondsSinceEpoch}_$eventId$suffix',
     );
     if (name == null) return;
     final dir = await _dir();
@@ -309,7 +318,7 @@ class BgInbox {
       // Old:  m_<peer>_<timestamp> (kept readable after an upgrade).
       final idSep = tail.indexOf('_');
       final int timestampMs;
-      final String eventId;
+      String eventId;
       if (idSep <= 0) {
         timestampMs = int.tryParse(tail) ?? 0;
         eventId = '';
@@ -319,10 +328,20 @@ class BgInbox {
       }
       if (peer.isEmpty || timestampMs <= 0) continue;
 
+      CallMediaType mediaType = CallMediaType.voice;
+      if (eventId.endsWith(_videoMissedSuffix)) {
+        eventId = eventId.substring(
+          0,
+          eventId.length - _videoMissedSuffix.length,
+        );
+        mediaType = CallMediaType.video;
+      }
+
       result.add(MissedCallNote(
         peerPubkey: peer,
         eventId: eventId,
         timestampMs: timestampMs,
+        mediaType: mediaType,
       ));
       try {
         await entity.delete();

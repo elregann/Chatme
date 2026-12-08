@@ -13,6 +13,9 @@ import 'package:intl/intl.dart';
 import 'package:anchored_list/anchored_list.dart';
 import 'call_manager.dart';
 import 'call_overlay.dart';
+import 'calls/call_bubble_payload.dart';
+import 'calls/call_call_icon.dart';
+import 'calls/call_media_type.dart';
 import 'relay_manager.dart';
 import 'chat_manager.dart';
 import 'services/app_settings.dart';
@@ -1658,7 +1661,27 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
         actions: [
           IconButton(
             icon: const Icon(Icons.videocam_outlined, color: headerTextColor),
-            onPressed: () {},
+            onPressed: () {
+              final String pubkey = widget.contact.pubkey;
+              final int colorValue =
+                  int.tryParse(pubkey.substring(0, 8), radix: 16) ??
+                      0xFF000000;
+              final Color warnaKontak = Color(colorValue | 0xFF000000);
+              final currentContext = context;
+
+              Future.delayed(Duration.zero, () {
+                if (currentContext.mounted) {
+                  CallManager.instance.startCallFlow(
+                    context: currentContext,
+                    peerName: displayName,
+                    peerPubkey: pubkey,
+                    relay: widget.relayManager,
+                    peerColor: warnaKontak,
+                    mediaType: CallMediaType.video,
+                  );
+                }
+              });
+            },
           ),
           IconButton(
             icon: const Icon(Icons.phone_outlined, color: headerTextColor),
@@ -2483,20 +2506,15 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
   }
 
   String _formatMessagePreview(String text) {
-    if (text.startsWith('[CALL]:')) {
-      final parts = text.split(':');
-      final direction = parts.length > 1 ? parts[1] : 'outgoing';
-      final durationSeconds = parts.length > 4 ? int.tryParse(parts[4]) ?? 0 : 0;
-
-      final bool isMissed = direction == 'missed';
-      final bool isIncoming = direction == 'incoming';
-
-      String label = isMissed
+    final call = CallBubblePayload.tryParse(text);
+    if (call != null) {
+      String label = call.isMissed
           ? 'Missed Call'
-          : (isIncoming ? 'Incoming Call' : 'Outgoing Call');
+          : (call.isIncoming ? 'Incoming Call' : 'Outgoing Call');
 
-      if (durationSeconds > 0) {
-        label = '$label (${DurationUtils.formatCallDuration(durationSeconds)})';
+      if (call.durationSeconds > 0) {
+        label =
+            '$label (${DurationUtils.formatCallDuration(call.durationSeconds)})';
       }
       return label;
     }
@@ -2769,29 +2787,24 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
 
   Widget _buildCallMessageBubble(ChatMessage message) {
     final isMe = message.senderPubkey == AppSettings.instance.myPubkey;
+    final call = CallBubblePayload.tryParse(message.plaintext) ??
+        const CallBubblePayload(
+          direction: 'outgoing',
+          mediaType: CallMediaType.voice,
+          durationSeconds: 0,
+        );
 
-    final parts = message.plaintext.split(':');
-    final direction = parts.length > 1 ? parts[1] : 'outgoing';
-    final durationSeconds = parts.length > 4 ? int.tryParse(parts[4]) ?? 0 : 0;
+    final bool isMissed = call.isMissed;
+    final IconData callIcon = callIconFor(
+      direction: call.direction,
+      mediaType: call.mediaType,
+    );
+    final String label = isMissed
+        ? 'Missed Call'
+        : (call.isIncoming ? 'Incoming Call' : 'Outgoing Call');
 
-    final bool isMissed = direction == 'missed';
-    final bool isIncoming = direction == 'incoming';
-
-    IconData callIcon;
-    String label;
-
-    if (isMissed) {
-      callIcon = Icons.call_missed;
-      label = 'Missed Call';
-    } else if (isIncoming) {
-      callIcon = Icons.call_received;
-      label = 'Incoming Call';
-    } else {
-      callIcon = Icons.call_made;
-      label = 'Outgoing Call';
-    }
-
-    final durationLabel = DurationUtils.formatCallDuration(durationSeconds);
+    final durationLabel =
+        DurationUtils.formatCallDuration(call.durationSeconds);
 
     const normalTextColor = ChatmeColors.textPrimary;
     final textColor = isMissed ? ChatmeColors.statusDanger : normalTextColor;

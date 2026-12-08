@@ -102,6 +102,7 @@ class _CallFloatingBarState extends State<CallFloatingBar> {
           isIncoming: manager.currentCallDirection == CallType.incoming,
           relay: widget.relay,
           peerColor: manager.activePeerColor ?? ChatmeColors.accentStrong,
+          mediaType: manager.mediaType,
         );
       },
       child: Container(
@@ -140,15 +141,30 @@ class _CallFloatingBarState extends State<CallFloatingBar> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Text(
-                      manager.activePeerName ?? 'Unknown',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: ChatmeColors.textPrimary,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (manager.isVideoCall) ...[
+                          const Icon(
+                            Icons.videocam,
+                            size: 14,
+                            color: ChatmeColors.textSecondary,
+                          ),
+                          const SizedBox(width: 5),
+                        ],
+                        Flexible(
+                          child: Text(
+                            manager.activePeerName ?? 'Unknown',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: ChatmeColors.textPrimary,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 1),
                     Text(

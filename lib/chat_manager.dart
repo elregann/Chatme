@@ -20,6 +20,9 @@ import 'models/chat_message.dart';
 import 'services/nostr_service.dart';
 import 'relay_manager.dart';
 import 'core/utils/bg_inbox.dart';
+import 'calls/call_bubble_payload.dart';
+import 'calls/call_media_type.dart';
+import 'calls/call_notification_text.dart';
 
 /// Owns the local chat storage.
 ///
@@ -406,6 +409,7 @@ class ChatManager {
     required int durationSeconds,
     required int timestampMs,
     String? messageId,
+    CallMediaType mediaType = CallMediaType.voice,
     bool notify = true,
   }) async {
     if (myPubkey.isEmpty || peerPubkey.isEmpty) return null;
@@ -414,7 +418,11 @@ class ChatManager {
     final id = (messageId != null && messageId.isNotEmpty)
         ? messageId
         : 'call_$timestampMs';
-    final content = '[CALL]:$direction:voice:duration:$durationSeconds';
+    final content = CallBubblePayload(
+      direction: direction,
+      mediaType: mediaType,
+      durationSeconds: durationSeconds,
+    ).encode();
     final isIncoming = direction == 'incoming' || direction == 'missed';
 
     try {
@@ -480,8 +488,14 @@ class ChatManager {
       final contact = Hive.box<Contact>('contacts').get(message.senderPubkey);
       final senderName = contact?.displayName ?? AppSettings.formatDisplayName(message.senderPubkey);
 
-      // Missed calls get a clean label instead of the raw payload.
-      final notifBody = isMissedCall ? 'Missed Call' : message.plaintext;
+      // Missed calls get a clean label instead of the raw payload. The media
+      // slot tells a video call apart from a legacy voice row.
+      final missedMediaType =
+          CallBubblePayload.tryParse(message.plaintext)?.mediaType ??
+              CallMediaType.voice;
+      final notifBody = isMissedCall
+          ? missedCallNotificationText(missedMediaType)
+          : message.plaintext;
 
       // The local teardown may be the first writer. Claim the same flag used by
       // the FCM `call_cancel` handler so the push cannot add a second line.

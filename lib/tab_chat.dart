@@ -10,6 +10,8 @@ import 'relay_manager.dart';
 import 'chat_manager.dart';
 import 'call_overlay.dart';
 import 'call_manager.dart';
+import 'calls/call_bubble_payload.dart';
+import 'calls/call_call_icon.dart';
 import 'package:flutter/services.dart';
 import 'services/app_settings.dart';
 import 'services/chat_drafts.dart';
@@ -647,37 +649,27 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 ? contact.lastMessage
                 : 'Tap to start chatting'));
 
-    final bool isCall = rawMessageText.startsWith('[CALL]:');
+    final bool isCall = CallBubblePayload.looksLikeCall(rawMessageText);
     IconData? callIcon;
     Color? callIconColor;
     String callLabel = '';
 
     if (isCall) {
-      final parts = rawMessageText.split(':');
-      final direction = parts.length > 1 ? parts[1] : 'outgoing';
-      final durationSeconds =
-          parts.length > 4 ? int.tryParse(parts[4]) ?? 0 : 0;
+      final call = CallBubblePayload.tryParse(rawMessageText)!;
+      callIcon = callIconFor(
+        direction: call.direction,
+        mediaType: call.mediaType,
+      );
+      callIconColor = call.isMissed
+          ? ChatmeColors.statusDanger
+          : ChatmeColors.textSecondary;
+      callLabel = call.isMissed
+          ? 'Missed Call'
+          : (call.isIncoming ? 'Incoming Call' : 'Outgoing Call');
 
-      final bool isMissed = direction == 'missed';
-      final bool isIncoming = direction == 'incoming';
-
-      if (isMissed) {
-        callIcon = Icons.call_missed;
-        callIconColor = ChatmeColors.statusDanger;
-        callLabel = 'Missed Call';
-      } else if (isIncoming) {
-        callIcon = Icons.call_received;
-        callIconColor = ChatmeColors.textSecondary;
-        callLabel = 'Incoming Call';
-      } else {
-        callIcon = Icons.call_made;
-        callIconColor = ChatmeColors.textSecondary;
-        callLabel = 'Outgoing Call';
-      }
-
-      if (durationSeconds > 0) {
+      if (call.durationSeconds > 0) {
         callLabel =
-            '$callLabel (${DurationUtils.formatCallDuration(durationSeconds)})';
+            '$callLabel (${DurationUtils.formatCallDuration(call.durationSeconds)})';
       }
     }
 

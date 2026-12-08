@@ -15,6 +15,8 @@ import 'package:crypto/crypto.dart';
 import 'notification_handler.dart';
 import 'call_manager.dart';
 import 'call.dart';
+import 'calls/call_media_type.dart';
+import 'calls/call_signal_media.dart';
 import 'main.dart';
 import 'chat_manager.dart';
 import 'core/crypto/nip04.dart';
@@ -344,7 +346,8 @@ class RelayManager {
       channel.sink.add(jsonEncode(['CLOSE', result.closeSubId]));
       final next = result.nextReq;
       if (next == null) {
-        DebugLogger.log('[Backfill] $relayUrl finished at ${result.closeSubId}');
+        DebugLogger.log(
+            '[Backfill] $relayUrl finished at ${result.closeSubId}');
         return;
       }
       var waitedMs = 0;
@@ -422,7 +425,8 @@ class RelayManager {
     _syncWaitingRelays.clear();
   }
 
-  Future<void> _connectToRelay(String relayUrl, String myPubkey, int latestTime) async {
+  Future<void> _connectToRelay(
+      String relayUrl, String myPubkey, int latestTime) async {
     final override = _connectOverride;
     if (override != null) {
       await override(relayUrl, myPubkey, latestTime);
@@ -451,7 +455,7 @@ class RelayManager {
 
       // Listen first so AUTH challenges are never missed.
       channel.stream.listen(
-            (data) {
+        (data) {
           _connectionStatus[relayUrl] = true;
           _updateConnectionStatus();
           _handleData(data, relayUrl);
@@ -487,7 +491,8 @@ class RelayManager {
         }
       });
     } catch (e) {
-      DebugLogger.log('[Relay] Connection failed: $relayUrl | $e', type: 'ERROR');
+      DebugLogger.log('[Relay] Connection failed: $relayUrl | $e',
+          type: 'ERROR');
       _handleError(relayUrl, e);
     }
   }
@@ -573,7 +578,8 @@ class RelayManager {
       ]);
       channel.sink.add(subProfiles);
     } catch (e) {
-      DebugLogger.log('[Relay] Profile sub failed on $relayUrl | $e', type: 'ERROR');
+      DebugLogger.log('[Relay] Profile sub failed on $relayUrl | $e',
+          type: 'ERROR');
     }
   }
 
@@ -711,7 +717,8 @@ class RelayManager {
 
       _pendingAuthEventIds[eventId] = relayUrl;
       channel.sink.add(jsonEncode(["AUTH", signedEvent]));
-      DebugLogger.log('[AUTH] Sent challenge response on $relayUrl (id=$eventId)');
+      DebugLogger.log(
+          '[AUTH] Sent challenge response on $relayUrl (id=$eventId)');
       // Do NOT re-sub here. Wait for ["OK", eventId, true, ...] in _handleOk.
     } catch (e) {
       DebugLogger.log('[AUTH] Failed on $relayUrl | $e', type: 'ERROR');
@@ -729,7 +736,8 @@ class RelayManager {
 
     final eventId = event['id']?.toString() ?? '';
     final kind = event['kind'] is int ? event['kind'] as int : 0;
-    final createdAt = event['created_at'] is int ? event['created_at'] as int : 0;
+    final createdAt =
+        event['created_at'] is int ? event['created_at'] as int : 0;
 
     final bool isBackfill = _historyBackfill.isBackfillSubId(subId);
     if (isBackfill) {
@@ -738,14 +746,17 @@ class RelayManager {
 
     // Cache profile picture from kind 0 events (only if it's newer)
     if (kind == 0) {
-      final pubkey = event['pubkey'] is String ? event['pubkey'] as String : null;
+      final pubkey =
+          event['pubkey'] is String ? event['pubkey'] as String : null;
       if (pubkey != null) {
         try {
           final rawContent = event['content'];
           if (rawContent is String && rawContent.trim().startsWith('{')) {
             final content = jsonDecode(rawContent);
             if (content is Map<String, dynamic>) {
-              final picture = content['picture'] is String ? content['picture'] as String : null;
+              final picture = content['picture'] is String
+                  ? content['picture'] as String
+                  : null;
               final rawAbout = content['about'];
               final about = BioText.sanitize(
                 rawAbout is String ? rawAbout : null,
@@ -766,7 +777,9 @@ class RelayManager {
                   ),
                 );
 
-                final oldPicture = _profilePics.containsKey(pubkey) ? _profilePics.get(pubkey) : null;
+                final oldPicture = _profilePics.containsKey(pubkey)
+                    ? _profilePics.get(pubkey)
+                    : null;
                 final hasPictureChanged = oldPicture != picture;
 
                 if (picture != null && picture.isNotEmpty) {
@@ -794,8 +807,12 @@ class RelayManager {
                   }
                 }
 
-                final name = content['name'] is String ? content['name'] as String : null;
-                final nip05 = content['nip05'] is String ? content['nip05'] as String : null;
+                final name = content['name'] is String
+                    ? content['name'] as String
+                    : null;
+                final nip05 = content['nip05'] is String
+                    ? content['nip05'] as String
+                    : null;
                 await _applyProfileIdentity(
                   pubkey,
                   name: name,
@@ -878,7 +895,8 @@ class RelayManager {
         if (success) {
           _processedEventIds.add(eventId);
           try {
-            _processedEvents.put(eventId, DateTime.now().millisecondsSinceEpoch);
+            _processedEvents.put(
+                eventId, DateTime.now().millisecondsSinceEpoch);
           } catch (_) {}
         }
         return;
@@ -946,8 +964,7 @@ class RelayManager {
 
     if (cleanNip05.isNotEmpty) {
       final at = cleanNip05.lastIndexOf('@');
-      final domain =
-          at >= 0 ? cleanNip05.substring(at + 1).toLowerCase() : '';
+      final domain = at >= 0 ? cleanNip05.substring(at + 1).toLowerCase() : '';
       if (domain == 'chatme') {
         final candidate = at > 0 ? cleanNip05.substring(0, at).trim() : '';
         if (candidate.isNotEmpty) {
@@ -1027,9 +1044,7 @@ class RelayManager {
         contact.globalId = normalized;
         changed = true;
       }
-      if (result.isFound &&
-          !contact.isSaved &&
-          contact.name != result.name) {
+      if (result.isFound && !contact.isSaved && contact.name != result.name) {
         contact.name = result.name!;
         changed = true;
       }
@@ -1117,7 +1132,8 @@ class RelayManager {
           try {
             success = await _processIncomingEvent(event, unwrapped[i]);
           } catch (e) {
-            DebugLogger.log('[Message] Incoming event error | $e', type: 'ERROR');
+            DebugLogger.log('[Message] Incoming event error | $e',
+                type: 'ERROR');
           } finally {
             // Release the duplicate guard no matter the outcome; failures
             // are not marked processed, so another relay's copy can retry.
@@ -1128,7 +1144,8 @@ class RelayManager {
             anyProcessed = true;
             _processedEventIds.add(eventId);
             try {
-              _processedEvents.put(eventId, DateTime.now().millisecondsSinceEpoch);
+              _processedEvents.put(
+                  eventId, DateTime.now().millisecondsSinceEpoch);
             } catch (_) {}
           }
         }
@@ -1192,6 +1209,7 @@ class RelayManager {
         sender: callerPubkey?.toString() ?? '',
         eventId: event['id']?.toString() ?? '',
         ignored: busyWithAnother,
+        mediaType: callMediaTypeFromSignal(signalData),
       ));
       if (busyWithAnother) {
         DebugLogger.log(
@@ -1226,14 +1244,19 @@ class RelayManager {
         }
 
         final Color incomingPeerColor = Color(
-            int.parse(callerPubkey.substring(0, 8), radix: 16) | 0xFF000000
-        );
+            int.parse(callerPubkey.substring(0, 8), radix: 16) | 0xFF000000);
+
+        // Older clients never send the field, so this is voice by default.
+        final CallMediaType offerMediaType =
+            callMediaTypeFromSignal(signalData);
+        final bool offerCameraOn = cameraEnabledFromSignal(signalData) ?? true;
 
         CallManager.instance.setSessionInfo(
           finalDisplayName,
           callerPubkey,
           incomingPeerColor,
         );
+        CallManager.instance.setSessionMediaType(offerMediaType);
 
         final cm = CallManager.instance;
         cm.currentCallDirection = CallType.incoming;
@@ -1244,8 +1267,8 @@ class RelayManager {
             cm.autoAnswerPubkey == callerPubkey &&
                 nowMs - cm.autoAnswerAtMs < 40000;
         cm.autoAnswerPubkey = null;
-        final bool openFromLaunch = cm.openCallScreenOnOffer &&
-            nowMs - cm.openCallScreenAtMs < 40000;
+        final bool openFromLaunch =
+            cm.openCallScreenOnOffer && nowMs - cm.openCallScreenAtMs < 40000;
         cm.openCallScreenOnOffer = false;
 
         if (answeredFromNotification && navigatorKey.currentContext != null) {
@@ -1259,6 +1282,7 @@ class RelayManager {
             peerColor: incomingPeerColor,
             remoteSdp: signalData['data'],
             autoAccept: true,
+            mediaType: offerMediaType,
           );
         } else if (openFromLaunch && navigatorKey.currentContext != null) {
           // Keep the call pending, so the notification buttons still work if the
@@ -1268,6 +1292,8 @@ class RelayManager {
             callerName: finalDisplayName,
             callerColor: incomingPeerColor,
             remoteSdp: signalData['data'],
+            mediaType: offerMediaType,
+            remoteCameraOn: offerCameraOn,
           );
           if (cm.launchCallerPubkey == null) {
             // App was opened by the ringing notification: show the call screen.
@@ -1281,6 +1307,7 @@ class RelayManager {
               remoteSdp: signalData['data'],
               autoAccept: false,
               closeAppWhenCallEnds: true,
+              mediaType: offerMediaType,
             );
           }
         } else {
@@ -1289,6 +1316,8 @@ class RelayManager {
             callerName: finalDisplayName,
             callerColor: incomingPeerColor,
             remoteSdp: signalData['data'],
+            mediaType: offerMediaType,
+            remoteCameraOn: offerCameraOn,
           );
           cm.activePeerPubkey = callerPubkey;
           cm.activePeerName = finalDisplayName;
@@ -1299,6 +1328,7 @@ class RelayManager {
             NotificationHandler.showIncomingCall(
               callerPubkey: callerPubkey,
               callerName: finalDisplayName,
+              mediaType: offerMediaType,
             );
           }
         }
@@ -1344,7 +1374,8 @@ class RelayManager {
 
       if (event['kind'] == 1059) {
         if (nip17Result == null) {
-          DebugLogger.log('[NIP-17] Unwrap failed in batch | $eventId', type: 'ERROR');
+          DebugLogger.log('[NIP-17] Unwrap failed in batch | $eventId',
+              type: 'ERROR');
           return false;
         }
         decrypted = nip17Result.plaintext;
@@ -1372,7 +1403,8 @@ class RelayManager {
 
       if (peerPubkey.isEmpty || peerPubkey == myPubkey) return true;
 
-      if (nip17Result != null && nip17Result.rumorKind == Nip17.kindCallSignal) {
+      if (nip17Result != null &&
+          nip17Result.rumorKind == Nip17.kindCallSignal) {
         try {
           final signalJson = nip17Result.plaintext;
           final signalData = jsonDecode(signalJson);
@@ -1386,7 +1418,7 @@ class RelayManager {
             if (ageSec > ttlSec || ageSec < -60) {
               DebugLogger.log(
                 '[Call] Stale CALL_SIGNAL ignored '
-                    '(type=$type, age=${ageSec}s, ttl=${ttlSec}s)',
+                '(type=$type, age=${ageSec}s, ttl=${ttlSec}s)',
               );
               return true;
             }
@@ -1395,7 +1427,8 @@ class RelayManager {
                     type == 'candidate' ||
                     type == CallConstants.signalRestartOffer) &&
                 CallManager.instance.callState == CallState.idle) {
-              DebugLogger.log('[Call] Cold CALL_SIGNAL ignored (type=$type, no active call)');
+              DebugLogger.log(
+                  '[Call] Cold CALL_SIGNAL ignored (type=$type, no active call)');
               return true;
             }
 
@@ -1411,7 +1444,8 @@ class RelayManager {
               try {
                 onSignalReceived!(syntheticEvent);
               } catch (e) {
-                DebugLogger.log('[Call] onSignalReceived error | $e', type: 'ERROR');
+                DebugLogger.log('[Call] onSignalReceived error | $e',
+                    type: 'ERROR');
               }
               return true;
             }
@@ -1421,18 +1455,21 @@ class RelayManager {
             }
           }
         } catch (e) {
-          DebugLogger.log('[Call] CALL_SIGNAL parse failed | $e', type: 'ERROR');
+          DebugLogger.log('[Call] CALL_SIGNAL parse failed | $e',
+              type: 'ERROR');
         }
         return true;
       }
 
       final chatKey = ChatManager.instance.getChatKey(myPubkey, peerPubkey);
 
-      final bool preExisting = await ChatManager.instance.isMessageExists(actualEventId, chatKey);
+      final bool preExisting =
+          await ChatManager.instance.isMessageExists(actualEventId, chatKey);
       if (preExisting) return true;
 
       final settingsBox = Hive.box('settings');
-      final int cutOffTime = settingsBox.get('cut_off_$peerPubkey', defaultValue: 0);
+      final int cutOffTime =
+          settingsBox.get('cut_off_$peerPubkey', defaultValue: 0);
 
       if (timestamp <= cutOffTime) return true;
 
@@ -1450,11 +1487,13 @@ class RelayManager {
         }
         final emoji = _reactionEmojiFrom(nip17Result.plaintext);
         if (targetId == null || targetId.isEmpty || emoji == null) return true;
-        return await _updateMessageReaction(targetId, actualSenderPubkey, emoji, chatKey);
+        return await _updateMessageReaction(
+            targetId, actualSenderPubkey, emoji, chatKey);
       }
 
       // Read receipt (Chatme custom kind)
-      if (nip17Result != null && nip17Result.rumorKind == Nip17.kindReadReceipt) {
+      if (nip17Result != null &&
+          nip17Result.rumorKind == Nip17.kindReadReceipt) {
         final targetMessageId = nip17Result.replyToId ?? '';
         final status = nip17Result.plaintext.trim();
         if (targetMessageId.isEmpty || status.isEmpty) return true;
@@ -1530,7 +1569,8 @@ class RelayManager {
       String? replyToContent;
       String? replyToSenderPubkey;
       if (replyToId != null) {
-        final originalMsg = await ChatManager.instance.getMessageById(replyToId, chatKey);
+        final originalMsg =
+            await ChatManager.instance.getMessageById(replyToId, chatKey);
         replyToContent = originalMsg?.plaintext;
         replyToSenderPubkey = originalMsg?.senderPubkey;
       }
@@ -1578,7 +1618,8 @@ class RelayManager {
       // If saveMessage only updated an existing entry (i.e. this is a
       // duplicate), or if the message is already marked as read, do not
       // increment the unread badge.
-      final savedMsg = ChatManager.instance.getMessageByIdSync(actualEventId, chatKey);
+      final savedMsg =
+          ChatManager.instance.getMessageByIdSync(actualEventId, chatKey);
       final bool isAlreadyRead = savedMsg?.status == 'read';
       final bool alreadyExistsActual = !newlySaved || isAlreadyRead;
 
@@ -1622,10 +1663,13 @@ class RelayManager {
         }
       }
 
-      if (originalMessageId == null || targetP != myPubkey || !isReadStatus) return true;
+      if (originalMessageId == null || targetP != myPubkey || !isReadStatus) {
+        return true;
+      }
 
       final chatKey = ChatManager.instance.getChatKey(myPubkey, senderPubkey);
-      final message = await ChatManager.instance.getMessageById(originalMessageId, chatKey);
+      final message =
+          await ChatManager.instance.getMessageById(originalMessageId, chatKey);
 
       // Message not found — could be out-of-order delivery, but returning
       // false here causes repeated retries from other relays with no effect.
@@ -1724,7 +1768,9 @@ class RelayManager {
       }
 
       if (accepted) {
-        ChatManager.instance.updateMessageStatusByGiftWrap(eventId, 'sent').then((_) => _processPendingReactions());
+        ChatManager.instance
+            .updateMessageStatusByGiftWrap(eventId, 'sent')
+            .then((_) => _processPendingReactions());
         onMessageReceived?.call();
         if (onMessageDelivered != null) onMessageDelivered!(eventId);
       }
@@ -1762,7 +1808,8 @@ class RelayManager {
 
       for (final entry in _connections.entries) {
         if (_connectionStatus[entry.key] == true) {
-          entry.value.sink.add(jsonEncode(["EVENT", wrappedRecipient.giftWrap]));
+          entry.value.sink
+              .add(jsonEncode(["EVENT", wrappedRecipient.giftWrap]));
           entry.value.sink.add(jsonEncode(["EVENT", wrappedSelf.giftWrap]));
         }
       }
@@ -1810,7 +1857,8 @@ class RelayManager {
       replyToId: file == null ? replyToId : null,
       forcedTimestampSec: timestampMs != null ? timestampMs ~/ 1000 : null,
       kind: file == null ? Nip17.kindRumor : Nip17.kindFile,
-      customTags: file?.rumorTags(receiver: receiverPubkey, replyToId: replyToId),
+      customTags:
+          file?.rumorTags(receiver: receiverPubkey, replyToId: replyToId),
     );
   }
 
@@ -1889,6 +1937,7 @@ class RelayManager {
     required String ephemeralPubkey,
     String? senderAvatar,
     String type = 'chat',
+    String? mediaType,
   }) async {
     const workerUrl = 'https://chatme-notifier.chatmeapp.workers.dev/';
 
@@ -1905,21 +1954,25 @@ class RelayManager {
         'ciphertext': ciphertext,
         'ephemeralPubkey': ephemeralPubkey,
         'type': type,
+        if (mediaType != null && mediaType.isNotEmpty) 'mediaType': mediaType,
       };
       final body = jsonEncode(payload);
-      final response = await http.post(
-        Uri.parse(workerUrl),
-        headers: buildPushHeaders(
-          receiverPubkey: receiverPubkey,
-          senderPubkey: senderPubkey,
-          eventId: eventId,
-          timestampMs: DateTime.now().millisecondsSinceEpoch,
-          body: body,
-        ),
-        body: body,
-      ).timeout(const Duration(seconds: 10));
+      final response = await http
+          .post(
+            Uri.parse(workerUrl),
+            headers: buildPushHeaders(
+              receiverPubkey: receiverPubkey,
+              senderPubkey: senderPubkey,
+              eventId: eventId,
+              timestampMs: DateTime.now().millisecondsSinceEpoch,
+              body: body,
+            ),
+            body: body,
+          )
+          .timeout(const Duration(seconds: 10));
 
-      DebugLogger.log('[Cloudflare] Status ${response.statusCode}${response.statusCode != 200 ? ' | body: ${response.body}' : ''}');
+      DebugLogger.log(
+          '[Cloudflare] Status ${response.statusCode}${response.statusCode != 200 ? ' | body: ${response.body}' : ''}');
     } catch (e) {
       DebugLogger.log('[Cloudflare] Error | $e', type: 'WARN');
     }
@@ -1987,11 +2040,15 @@ class RelayManager {
     for (final entry in _connections.entries) {
       if (_connectionStatus[entry.key] == true) {
         try {
-          final req = jsonEncode(["REQ", tempSubId, {
-            "kinds": [0],
-            "authors": [pubkey],
-            "limit": 1,
-          }]);
+          final req = jsonEncode([
+            "REQ",
+            tempSubId,
+            {
+              "kinds": [0],
+              "authors": [pubkey],
+              "limit": 1,
+            }
+          ]);
           entry.value.sink.add(req);
           sentToAtLeastOne = true;
         } catch (_) {}
@@ -2029,10 +2086,14 @@ class RelayManager {
         AppSettings.instance.myPubkey,
       ];
 
-      final subProfiles = jsonEncode(["REQ", "${_subscriptionId!}_profiles", {
-        "kinds": [0],
-        "authors": authorList,
-      }]);
+      final subProfiles = jsonEncode([
+        "REQ",
+        "${_subscriptionId!}_profiles",
+        {
+          "kinds": [0],
+          "authors": authorList,
+        }
+      ]);
 
       for (final entry in _connections.entries) {
         if (_connectionStatus[entry.key] == true) {
@@ -2041,9 +2102,11 @@ class RelayManager {
           } catch (_) {}
         }
       }
-      DebugLogger.log('[Profile] Subscription refreshed (${authorList.length} authors)');
+      DebugLogger.log(
+          '[Profile] Subscription refreshed (${authorList.length} authors)');
     } catch (e) {
-      DebugLogger.log('[Profile] refreshProfileSubscription failed | $e', type: 'ERROR');
+      DebugLogger.log('[Profile] refreshProfileSubscription failed | $e',
+          type: 'ERROR');
     }
   }
 
@@ -2051,7 +2114,8 @@ class RelayManager {
     final myPubkey = AppSettings.instance.myPubkey;
     final myPrivkey = AppSettings.instance.myPrivkey;
     if (myPubkey.isEmpty || myPrivkey.isEmpty) {
-      DebugLogger.log('[NIP98] Cannot generate token: missing keys', type: 'ERROR');
+      DebugLogger.log('[NIP98] Cannot generate token: missing keys',
+          type: 'ERROR');
       return '';
     }
 
@@ -2077,7 +2141,8 @@ class RelayManager {
 
   Future<String?> uploadPhotoToNostrBuild(String filePath) async {
     if (kIsWeb) {
-      DebugLogger.log('[Upload] Photo upload not supported on web', type: 'WARN');
+      DebugLogger.log('[Upload] Photo upload not supported on web',
+          type: 'WARN');
       return null;
     }
 
@@ -2085,7 +2150,8 @@ class RelayManager {
       final uploadUrl = Uri.parse('https://nostr.build/api/v2/upload/files');
       final token = _generateNip98Token(uploadUrl.toString(), 'POST');
       if (token.isEmpty) {
-        DebugLogger.log('[Upload] NIP-98 token empty, upload aborted', type: 'ERROR');
+        DebugLogger.log('[Upload] NIP-98 token empty, upload aborted',
+            type: 'ERROR');
         return null;
       }
 
@@ -2093,7 +2159,8 @@ class RelayManager {
       request.headers['Authorization'] = token;
       request.files.add(await http.MultipartFile.fromPath('file', filePath));
 
-      final response = await request.send().timeout(const Duration(seconds: 30));
+      final response =
+          await request.send().timeout(const Duration(seconds: 30));
       final body = jsonDecode(await response.stream.bytesToString());
 
       if (response.statusCode == 200) {
@@ -2108,7 +2175,8 @@ class RelayManager {
     }
   }
 
-  Future<void> broadcastProfileKind0({String? photoUrl, bool removePhoto = false}) async {
+  Future<void> broadcastProfileKind0(
+      {String? photoUrl, bool removePhoto = false}) async {
     try {
       final myPubkey = AppSettings.instance.myPubkey;
       final myPrivkey = AppSettings.instance.myPrivkey;
@@ -2135,7 +2203,8 @@ class RelayManager {
           'nip05': AppSettings.instance.myNip05,
         if (AppSettings.instance.myAbout.isNotEmpty)
           'about': AppSettings.instance.myAbout,
-        if (effectivePhotoUrl != null && effectivePhotoUrl.isNotEmpty) 'picture': effectivePhotoUrl,
+        if (effectivePhotoUrl != null && effectivePhotoUrl.isNotEmpty)
+          'picture': effectivePhotoUrl,
       });
 
       final createdAt = DateTime.now().millisecondsSinceEpoch ~/ 1000;
@@ -2196,8 +2265,7 @@ class RelayManager {
       if (done is! Map) return false;
       final at = done['at'] is int ? done['at'] as int : 0;
       final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-      return done['list'] == dmInboxRelays.join(',') &&
-          nowSec - at < 7 * 86400;
+      return done['list'] == dmInboxRelays.join(',') && nowSec - at < 7 * 86400;
     } catch (e) {
       return false;
     }
@@ -2213,7 +2281,8 @@ class RelayManager {
         'list': dmInboxRelays.join(','),
         'at': DateTime.now().millisecondsSinceEpoch ~/ 1000,
       });
-      DebugLogger.log('[DM relays] kind 10050 accepted by ${_dmRelayListAcks.length} relays');
+      DebugLogger.log(
+          '[DM relays] kind 10050 accepted by ${_dmRelayListAcks.length} relays');
     } catch (e) {
       DebugLogger.log('[DM relays] Saving state failed | $e', type: 'ERROR');
     }
@@ -2231,7 +2300,9 @@ class RelayManager {
       if (_dmRelayListAttempts >= 6) return;
 
       final last = _lastDmRelayListAttempt;
-      if (last != null && DateTime.now().difference(last).inSeconds < 15) return;
+      if (last != null && DateTime.now().difference(last).inSeconds < 15) {
+        return;
+      }
       _lastDmRelayListAttempt = DateTime.now();
       _dmRelayListAttempts++;
 
@@ -2257,12 +2328,15 @@ class RelayManager {
           sent++;
         }
       }
-      DebugLogger.log('[DM relays] kind 10050 sent to $sent relays (attempt $_dmRelayListAttempts)');
+      DebugLogger.log(
+          '[DM relays] kind 10050 sent to $sent relays (attempt $_dmRelayListAttempts)');
 
       _dmRelayListRetryTimer?.cancel();
-      _dmRelayListRetryTimer = Timer(const Duration(seconds: 20), publishDmRelayList);
+      _dmRelayListRetryTimer =
+          Timer(const Duration(seconds: 20), publishDmRelayList);
     } catch (e) {
-      DebugLogger.log('[DM relays] Publish kind 10050 failed | $e', type: 'ERROR');
+      DebugLogger.log('[DM relays] Publish kind 10050 failed | $e',
+          type: 'ERROR');
     }
   }
 
@@ -2278,7 +2352,8 @@ class RelayManager {
     }
   }
 
-  Future<void> sendReceipt(String originalRumorId, String receiverPubkey, String status) async {
+  Future<void> sendReceipt(
+      String originalRumorId, String receiverPubkey, String status) async {
     if (!AppSettings.instance.readReceiptsEnabled) return;
     try {
       final myPrivkey = AppSettings.instance.myPrivkey;
@@ -2356,7 +2431,7 @@ class RelayManager {
       final tsKey = '$messageId|$emoji';
       final stableTs = _reactionTimestamps.putIfAbsent(
         tsKey,
-            () => DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        () => DateTime.now().millisecondsSinceEpoch ~/ 1000,
       );
 
       final author = (targetAuthorPubkey == null || targetAuthorPubkey.isEmpty)
@@ -2393,11 +2468,13 @@ class RelayManager {
       for (final entry in _connections.entries) {
         if (_connectionStatus[entry.key] == true) {
           try {
-            entry.value.sink.add(jsonEncode(["EVENT", wrappedRecipient.giftWrap]));
+            entry.value.sink
+                .add(jsonEncode(["EVENT", wrappedRecipient.giftWrap]));
             entry.value.sink.add(jsonEncode(["EVENT", wrappedSelf.giftWrap]));
             sentToAtLeastOne = true;
           } catch (e) {
-            DebugLogger.log('[Relay] Send reaction to ${entry.key} failed | $e', type: 'ERROR');
+            DebugLogger.log('[Relay] Send reaction to ${entry.key} failed | $e',
+                type: 'ERROR');
           }
         }
       }
@@ -2408,7 +2485,8 @@ class RelayManager {
     }
   }
 
-  Future<void> sendCallSignal(String recipientPubkey, Map<String, dynamic> signalData) {
+  Future<void> sendCallSignal(
+      String recipientPubkey, Map<String, dynamic> signalData) {
     // Capture the signaling context now: the state changes while the signal
     // waits in the queue and is wrapped on the background isolate.
     final bool callerNotConnected =
@@ -2463,6 +2541,7 @@ class RelayManager {
 
       // Wake up the receiver's device when it is closed or in background.
       // Only the offer rings a phone; other signals stay relay-only.
+      final signalMediaType = callMediaTypeFromSignal(signalData).wireValue;
       if (signalData['type'] == 'offer') {
         final callerName = currentSenderName();
 
@@ -2475,6 +2554,7 @@ class RelayManager {
           ephemeralPubkey: '',
           type: 'call',
           senderAvatar: currentSenderAvatar(),
+          mediaType: signalMediaType,
         );
       }
 
@@ -2491,9 +2571,9 @@ class RelayManager {
           ephemeralPubkey: '',
           type: 'call_cancel',
           senderAvatar: currentSenderAvatar(),
+          mediaType: signalMediaType,
         );
       }
-
     } catch (e) {
       DebugLogger.log('[Call] Send signal failed | $e', type: 'ERROR');
     }
@@ -2533,7 +2613,8 @@ class RelayManager {
       } else {
         if (timestamp >= contact.lastChatTime) {
           contact.lastChatTime = timestamp;
-          contact.lastMessage = message.length > 50 ? '${message.substring(0, 50)}...' : message;
+          contact.lastMessage =
+              message.length > 50 ? '${message.substring(0, 50)}...' : message;
         }
 
         if (!isFromMe &&
@@ -2581,12 +2662,8 @@ class RelayManager {
     return value;
   }
 
-  Future<bool> _updateMessageReaction(
-      String messageId,
-      String reactorPubkey,
-      String emoji,
-      String chatKey
-      ) async {
+  Future<bool> _updateMessageReaction(String messageId, String reactorPubkey,
+      String emoji, String chatKey) async {
     final bool applied = await ChatManager.instance.mergeReaction(
       chatKey: chatKey,
       messageId: messageId,
@@ -2622,8 +2699,8 @@ class RelayManager {
       // Prune persistent dedup entries older than the sync window (3 days).
       try {
         final box = _processedEvents;
-        final cutoff = DateTime.now().millisecondsSinceEpoch -
-            (3 * 24 * 3600 * 1000);
+        final cutoff =
+            DateTime.now().millisecondsSinceEpoch - (3 * 24 * 3600 * 1000);
         final toDelete = <dynamic>[];
         for (final key in box.keys) {
           final ts = box.get(key);
@@ -2635,7 +2712,8 @@ class RelayManager {
           box.delete(k);
         }
         if (toDelete.isNotEmpty) {
-          DebugLogger.log('[Cleanup] Pruned ${toDelete.length} old processed_events');
+          DebugLogger.log(
+              '[Cleanup] Pruned ${toDelete.length} old processed_events');
         }
       } catch (_) {}
     });
@@ -2966,19 +3044,22 @@ class RelayManager {
           _connections.keys.any((url) => _connectionStatus[url] == true);
       if (!hasConnectedRelay) return;
 
-      DebugLogger.log('[Queue] Processing ${pendingMessages.length} pending message(s)');
+      DebugLogger.log(
+          '[Queue] Processing ${pendingMessages.length} pending message(s)');
 
       final nowMs = DateTime.now().millisecondsSinceEpoch;
 
       for (var snapshot in pendingMessages) {
-        final msg = await ChatManager.instance.getMessageById(snapshot.id, snapshot.chatKey);
+        final msg = await ChatManager.instance
+            .getMessageById(snapshot.id, snapshot.chatKey);
         if (msg == null) continue;
         if (msg.status == 'sent' || msg.status == 'read') continue;
 
         final lastAttempt = _lastQueueAttempt[msg.id] ?? 0;
         if (nowMs - lastAttempt < 60000) continue;
 
-        final plaintext = msg.plaintext.isNotEmpty ? msg.plaintext : msg.content;
+        final plaintext =
+            msg.plaintext.isNotEmpty ? msg.plaintext : msg.content;
         if (plaintext.isEmpty) continue;
 
         try {
@@ -3003,7 +3084,8 @@ class RelayManager {
                     height: msg.imageSize?.height,
                     servers: servers,
                   );
-            await ChatManager.instance.setFile(msg.id, msg.chatKey, file.toMap());
+            await ChatManager.instance
+                .setFile(msg.id, msg.chatKey, file.toMap());
           }
 
           final wrappedList = await _wrapOutgoing(
@@ -3020,11 +3102,14 @@ class RelayManager {
           for (final entry in _connections.entries) {
             if (_connectionStatus[entry.key] == true) {
               try {
-                entry.value.sink.add(jsonEncode(["EVENT", wrappedRecipient.giftWrap]));
-                entry.value.sink.add(jsonEncode(["EVENT", wrappedSelf.giftWrap]));
+                entry.value.sink
+                    .add(jsonEncode(["EVENT", wrappedRecipient.giftWrap]));
+                entry.value.sink
+                    .add(jsonEncode(["EVENT", wrappedSelf.giftWrap]));
                 sentToAtLeastOne = true;
               } catch (e) {
-                DebugLogger.log('[Queue] Send to ${entry.key} failed | $e', type: 'ERROR');
+                DebugLogger.log('[Queue] Send to ${entry.key} failed | $e',
+                    type: 'ERROR');
               }
             }
           }
@@ -3035,7 +3120,8 @@ class RelayManager {
               wrappedRecipient.rumorId,
               'sending',
               msg.chatKey,
-              newContent: wrappedRecipient.giftWrap['content']?.toString() ?? '',
+              newContent:
+                  wrappedRecipient.giftWrap['content']?.toString() ?? '',
               newGiftWrapId: wrappedRecipient.giftWrapId,
             );
 
@@ -3055,16 +3141,21 @@ class RelayManager {
               senderPubkey: AppSettings.instance.myPubkey,
               eventId: wrappedRecipient.giftWrapId,
               senderName: currentSenderName(),
-              ciphertext: wrappedRecipient.giftWrap['content']?.toString() ?? '',
-              ephemeralPubkey: wrappedRecipient.giftWrap['pubkey']?.toString() ?? '',
+              ciphertext:
+                  wrappedRecipient.giftWrap['content']?.toString() ?? '',
+              ephemeralPubkey:
+                  wrappedRecipient.giftWrap['pubkey']?.toString() ?? '',
               senderAvatar: currentSenderAvatar(),
             );
-            DebugLogger.log('[Queue] Sent, awaiting OK: ${wrappedRecipient.giftWrapId}');
+            DebugLogger.log(
+                '[Queue] Sent, awaiting OK: ${wrappedRecipient.giftWrapId}');
           } else {
-            DebugLogger.log('[Queue] No relay connected, deferring ${msg.id}', type: 'WARN');
+            DebugLogger.log('[Queue] No relay connected, deferring ${msg.id}',
+                type: 'WARN');
           }
         } catch (e) {
-          DebugLogger.log('[Queue] Failed to wrap pending msg ${msg.id} | $e', type: 'ERROR');
+          DebugLogger.log('[Queue] Failed to wrap pending msg ${msg.id} | $e',
+              type: 'ERROR');
           // Wrapping/uploading is expensive; keep a backoff for real failures
           // so a broken file does not get retried every three seconds.
           _lastQueueAttempt[msg.id] = nowMs;
@@ -3074,7 +3165,6 @@ class RelayManager {
       }
 
       await _processPendingReactions();
-
     } catch (e) {
       DebugLogger.log('[Queue] Process failed | $e', type: 'ERROR');
     } finally {
@@ -3097,7 +3187,8 @@ class RelayManager {
             !m.id.startsWith('temp_') &&
             !m.id.startsWith('pending_');
         if (!confirmed || m.pendingReactions.isEmpty) continue;
-        final peerKey = m.senderPubkey == myKey ? m.receiverPubkey : m.senderPubkey;
+        final peerKey =
+            m.senderPubkey == myKey ? m.receiverPubkey : m.senderPubkey;
         for (final e in m.pendingReactions.entries) {
           targets.add([m.id, m.senderPubkey, peerKey, e.value]);
         }
@@ -3118,16 +3209,20 @@ class RelayManager {
             emoji: t[3],
           );
           if (!sent) break;
-          DebugLogger.log('[Queue] Reaction ${t[3]} sent for ${t[0]}, awaiting OK');
+          DebugLogger.log(
+              '[Queue] Reaction ${t[3]} sent for ${t[0]}, awaiting OK');
         } catch (e) {
-          DebugLogger.log('[Queue] Failed to send pending reaction for ${t[0]} | $e', type: 'ERROR');
+          DebugLogger.log(
+              '[Queue] Failed to send pending reaction for ${t[0]} | $e',
+              type: 'ERROR');
           break;
         }
 
         await Future.delayed(const Duration(milliseconds: 150));
       }
     } catch (e) {
-      DebugLogger.log('[Queue] Process pending reactions failed | $e', type: 'ERROR');
+      DebugLogger.log('[Queue] Process pending reactions failed | $e',
+          type: 'ERROR');
     } finally {
       _isProcessingReactions = false;
     }

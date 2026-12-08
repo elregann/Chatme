@@ -9,6 +9,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'call_notification_handler.dart';
+import 'calls/call_media_type.dart';
 import 'chat_manager.dart';
 import 'chat_notification_handler.dart' as chat_notif;
 import 'core/utils/background_call_signal.dart';
@@ -349,12 +350,14 @@ class NotificationHandler {
   static Future<void> showIncomingCall({
     required String callerPubkey,
     required String callerName,
+    CallMediaType mediaType = CallMediaType.voice,
   }) async {
     if (kIsWeb) return;
     await CallNotificationHandler.showIncomingCall(
       plugin: _plugin,
       callerPubkey: callerPubkey,
       callerName: callerName,
+      mediaType: mediaType,
     );
   }
 
@@ -368,6 +371,7 @@ class NotificationHandler {
     required String peerPubkey,
     required int startedAtMs,
     String? status,
+    CallMediaType mediaType = CallMediaType.voice,
   }) async {
     if (kIsWeb) return;
     await CallNotificationHandler.startOngoingCall(
@@ -376,6 +380,7 @@ class NotificationHandler {
       peerPubkey: peerPubkey,
       startedAtMs: startedAtMs,
       status: status,
+      mediaType: mediaType,
     );
   }
 

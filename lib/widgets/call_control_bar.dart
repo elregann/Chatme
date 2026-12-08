@@ -12,7 +12,8 @@ class CallControlBar extends StatelessWidget {
   static const double buttonGap = 24;
   static const double borderWidth = 1.2;
   static const double collapsedWidth = height;
-  static const double expandedWidth = edgeGap * 2 + buttonSize * 3 + buttonGap * 2;
+  static const double expandedWidth =
+      edgeGap * 2 + buttonSize * 3 + buttonGap * 2;
 
   static const Key capsuleKey = ValueKey('call-capsule');
   static const Key muteKey = ValueKey('call-mute');
@@ -46,7 +47,8 @@ class CallControlBar extends StatelessWidget {
   });
 
   static const double _speakerLeft = (expandedWidth - buttonSize) / 2;
-  static const double _hangupAlignX = 1 - 2 * edgeGap / (expandedWidth - buttonSize);
+  static const double _hangupAlignX =
+      1 - 2 * edgeGap / (expandedWidth - buttonSize);
 
   @override
   Widget build(BuildContext context) {
@@ -120,7 +122,8 @@ class CallControlBar extends StatelessWidget {
           AnimatedAlign(
             duration: const Duration(milliseconds: 400),
             curve: Curves.fastOutSlowIn,
-            alignment: expanded ? const Alignment(_hangupAlignX, 0) : Alignment.center,
+            alignment:
+                expanded ? const Alignment(_hangupAlignX, 0) : Alignment.center,
             child: CallControlButton(
               key: hangupKey,
               icon: Icons.call_end,
@@ -143,6 +146,7 @@ class CallControlButton extends StatelessWidget {
   final Color? activeIconColor;
   final VoidCallback onTap;
   final bool isDark;
+  final double size;
 
   const CallControlButton({
     super.key,
@@ -153,6 +157,7 @@ class CallControlButton extends StatelessWidget {
     this.isHangup = false,
     this.color,
     this.activeIconColor,
+    this.size = CallControlBar.buttonSize,
   });
 
   @override
@@ -181,10 +186,12 @@ class CallControlButton extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Container(
-        width: CallControlBar.buttonSize,
-        height: CallControlBar.buttonSize,
+        width: size,
+        height: size,
         decoration: BoxDecoration(shape: BoxShape.circle, color: background),
-        child: Icon(icon, color: foreground, size: CallControlBar.iconSize),
+        child: Icon(icon,
+            color: foreground,
+            size: size * (CallControlBar.iconSize / CallControlBar.buttonSize)),
       ),
     );
   }

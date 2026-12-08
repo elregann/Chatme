@@ -21,6 +21,9 @@ import 'services/network_manager.dart';
 import 'relay_manager.dart';
 import 'call.dart';
 import 'notification_handler.dart';
+import 'calls/call_media_constraints.dart';
+import 'calls/call_media_type.dart';
+import 'calls/call_signal_media.dart';
 
 class CallConstants {
   // Signal types
@@ -29,9 +32,11 @@ class CallConstants {
   static const String signalCandidate = 'candidate';
   static const String signalHangup = 'hangup';
   static const String signalRestartOffer = 'restart_offer';
+  static const String signalCamera = 'camera';
 
   // WebRTC constants
   static const String trackAudio = 'audio';
+  static const String trackVideo = 'video';
   static const String sdpOffer = 'offer';
   static const String sdpAnswer = 'answer';
 
@@ -74,15 +79,7 @@ class CallConstants {
   }
 
   static const Map<String, dynamic> audioConstraints = {
-    'audio': {
-      'echoCancellation': {'exact': true},
-      'noiseSuppression': {'exact': true},
-      'autoGainControl': {'exact': true},
-      'channelCount': {'ideal': 1},
-      'sampleRate': {'ideal': 48000},
-      'sampleSize': {'ideal': 16},
-      'latency': {'ideal': 0.01},
-    },
+    'audio': voiceAudioConstraints,
     'video': false,
   };
 }
@@ -136,30 +133,39 @@ class ForeignOfferTracker {
 
   final Duration window;
   final int Function() _nowMs;
-  final Map<String, int> _offeredAt = <String, int>{};
+  final Map<String, _ForeignOffer> _offers = <String, _ForeignOffer>{};
 
-  void remember(String sender) {
+  void remember(String sender,
+      {CallMediaType mediaType = CallMediaType.voice}) {
     if (sender.isEmpty) return;
     _prune();
-    _offeredAt[sender] = _nowMs();
+    _offers[sender] = _ForeignOffer(_nowMs(), mediaType);
   }
 
   /// True once per remembered offer, when [sender] cancels or times out.
-  bool take(String sender) {
+  bool take(String sender) => takeMediaType(sender) != null;
+
+  /// The media type of the remembered offer, once. Null when nothing is
+  /// remembered (or the offer is older than [window]).
+  CallMediaType? takeMediaType(String sender) {
     _prune();
-    return _offeredAt.remove(sender) != null;
+    return _offers.remove(sender)?.mediaType;
   }
 
   void _prune() {
     final now = _nowMs();
-    _offeredAt.removeWhere((_, at) => now - at > window.inMilliseconds);
+    _offers.removeWhere((_, offer) => now - offer.atMs > window.inMilliseconds);
   }
 }
 
-enum CallType {
-  outgoing,
-  incoming
+class _ForeignOffer {
+  final int atMs;
+  final CallMediaType mediaType;
+
+  const _ForeignOffer(this.atMs, this.mediaType);
 }
+
+enum CallType { outgoing, incoming }
 
 class CallEvent {
   final String event;
@@ -169,7 +175,8 @@ class CallEvent {
   CallEvent(this.event, {this.data}) : timestamp = DateTime.now();
 
   @override
-  String toString() => '$event - ${timestamp.toIso8601String()} ${data != null ? '- $data' : ''}';
+  String toString() =>
+      '$event - ${timestamp.toIso8601String()} ${data != null ? '- $data' : ''}';
 }
 
 /// Incoming offer waiting for the user to tap Answer on the notification.
@@ -178,6 +185,8 @@ class PendingIncomingCall {
   final String callerName;
   final Color callerColor;
   final String remoteSdp;
+  final CallMediaType mediaType;
+  final bool remoteCameraOn;
   final int receivedAtMs;
 
   PendingIncomingCall({
@@ -185,6 +194,8 @@ class PendingIncomingCall {
     required this.callerName,
     required this.callerColor,
     required this.remoteSdp,
+    this.mediaType = CallMediaType.voice,
+    this.remoteCameraOn = true,
   }) : receivedAtMs = DateTime.now().millisecondsSinceEpoch;
 }
 
@@ -221,6 +232,23 @@ class CallManager {
   rtc.RTCPeerConnection? _peerConnection;
   rtc.MediaStream? _localStream;
   rtc.RTCVideoRenderer? _remoteRenderer;
+  rtc.RTCVideoRenderer? _localRenderer;
+
+  /// The media negotiated for the current (or pending) call. Voice is the
+  /// default so every existing caller keeps the old behaviour.
+  CallMediaType _mediaType = CallMediaType.voice;
+  bool _isCameraOn = false;
+  bool _isFrontCamera = true;
+
+  /// Camera state reported by the peer for the current video call.
+  final ValueNotifier<bool> remoteCameraOnNotifier = ValueNotifier<bool>(true);
+
+  /// Incremented whenever a remote video track is attached to [_remoteRenderer]
+  /// so [CallScreen] / [VideoCallView] rebuild even if the audio track
+  /// arrived earlier on the same [MediaStream].
+  final ValueNotifier<int> remoteVideoRevisionNotifier = ValueNotifier<int>(0);
+
+  rtc.MediaStream? _remoteFallbackStream;
 
   String? activePeerName;
   String? activePeerPubkey;
@@ -249,7 +277,8 @@ class CallManager {
   bool _wasCallConnected = false;
 
   static CallState _sharedCallState = CallState.idle;
-  static final ValueNotifier<CallState> _sharedNotifier = ValueNotifier(CallState.idle);
+  static final ValueNotifier<CallState> _sharedNotifier =
+      ValueNotifier(CallState.idle);
   int _actualSeconds = 0;
   Timer? _durationTimer;
   DateTime? callStartTime;
@@ -299,6 +328,12 @@ class CallManager {
   bool get isMuted => _isMuted;
   bool get isSpeakerOn => _speakerRequested;
   rtc.RTCVideoRenderer? get remoteRenderer => _remoteRenderer;
+  rtc.RTCVideoRenderer? get localRenderer => _localRenderer;
+  CallMediaType get mediaType => _mediaType;
+  bool get isVideoCall => _mediaType.isVideo;
+  bool get isCameraOn => _isCameraOn;
+  bool get isFrontCamera => _isFrontCamera;
+  bool get isRemoteCameraOn => remoteCameraOnNotifier.value;
   List<CallEvent> get callLog => List.unmodifiable(_callLog);
   CallState get callState => _sharedCallState;
   bool get wasCallConnected => _wasCallConnected;
@@ -358,6 +393,15 @@ class CallManager {
     activePeerColor = color;
   }
 
+  /// Records the media type as soon as an offer arrives, before the user taps
+  /// Answer, so the pending notification and any later teardown know it.
+  void setSessionMediaType(CallMediaType mediaType) {
+    _mediaType = mediaType;
+    _isCameraOn = false;
+    _isFrontCamera = true;
+    remoteCameraOnNotifier.value = true;
+  }
+
   /// Clears session info left behind by a declined (never answered) call.
   /// Does nothing while a call is in progress.
   void clearIdleSession() {
@@ -368,7 +412,8 @@ class CallManager {
     currentCallDirection = CallType.outgoing;
   }
 
-  static const MethodChannel _taskChannel = MethodChannel('com.chatme.app/task');
+  static const MethodChannel _taskChannel =
+      MethodChannel('com.chatme.app/task');
 
   Future<void> _setNativeCallActive(bool active) async {
     if (kIsWeb) return;
@@ -396,18 +441,28 @@ class CallManager {
     required String sender,
     required String eventId,
     required bool ignored,
+    CallMediaType mediaType = CallMediaType.voice,
   }) async {
     if (sender.isEmpty) return;
     if (type == CallConstants.signalOffer && ignored) {
-      _foreignOffers.remember(sender);
+      _foreignOffers.remember(sender, mediaType: mediaType);
       return;
     }
     if (type != CallConstants.signalHangup) return;
-    if (!_foreignOffers.take(sender) || eventId.isEmpty) return;
-    await _saveMissedCallFrom(sender, CallSignalPushId.cancel(eventId));
+    final offeredMedia = _foreignOffers.takeMediaType(sender);
+    if (offeredMedia == null || eventId.isEmpty) return;
+    await _saveMissedCallFrom(
+      sender,
+      CallSignalPushId.cancel(eventId),
+      mediaType: offeredMedia,
+    );
   }
 
-  Future<void> _saveMissedCallFrom(String peer, String bubbleId) async {
+  Future<void> _saveMissedCallFrom(
+    String peer,
+    String bubbleId, {
+    CallMediaType mediaType = CallMediaType.voice,
+  }) async {
     try {
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       final bubbleKey = await ChatManager.instance.saveCallBubble(
@@ -417,14 +472,16 @@ class CallManager {
         durationSeconds: 0,
         timestampMs: nowMs,
         messageId: bubbleId,
+        mediaType: mediaType,
       );
       if (bubbleKey == null) return;
       if (!Hive.isBoxOpen('call_logs')) return;
 
       final logs = Hive.box<CallLog>('call_logs');
       if (logs.containsKey(bubbleId)) return;
-      final contact =
-          Hive.isBoxOpen('contacts') ? Hive.box<Contact>('contacts').get(peer) : null;
+      final contact = Hive.isBoxOpen('contacts')
+          ? Hive.box<Contact>('contacts').get(peer)
+          : null;
       await logs.put(
         bubbleId,
         CallLog(
@@ -432,7 +489,7 @@ class CallManager {
           peerPubkey: peer,
           peerName: contact?.displayName ?? AppSettings.formatDisplayName(peer),
           direction: 'missed',
-          mediaType: 'voice',
+          mediaType: mediaType.wireValue,
           timestamp: nowMs,
           durationSeconds: 0,
         ),
@@ -495,6 +552,7 @@ class CallManager {
         peerName: activePeerName ?? 'Contact',
         peerPubkey: activePeerPubkey ?? '',
         startedAtMs: (callStartTime ?? DateTime.now()).millisecondsSinceEpoch,
+        mediaType: _mediaType,
         status: callStatusText(
           state: newState,
           direction: currentCallDirection,
@@ -540,9 +598,11 @@ class CallManager {
     required String peerPubkey,
     required dynamic relay,
     required Color peerColor,
+    CallMediaType mediaType = CallMediaType.voice,
   }) {
     currentCallDirection = CallType.outgoing;
     _wasCallConnected = false;
+    setSessionMediaType(mediaType);
     setSessionInfo(peerName, peerPubkey, peerColor);
 
     Navigator.push(
@@ -558,6 +618,7 @@ class CallManager {
           relay: relay,
           isIncoming: false,
           peerColor: activePeerColor ?? peerColor,
+          mediaType: mediaType,
           onClose: () {
             debugPrint('[Call] Screen closed');
           },
@@ -571,7 +632,17 @@ class CallManager {
   }
 
   // Audio device management
-  Future<void> initAudio() async {
+  /// Prepares the microphone and, for a video call, the front camera.
+  ///
+  /// The default is [CallMediaType.voice], so every existing caller keeps the
+  /// exact audio-only path it used before video support. If the camera is
+  /// unavailable the call degrades to audio instead of failing outright.
+  Future<void> initAudio({
+    CallMediaType mediaType = CallMediaType.voice,
+  }) async {
+    _mediaType = mediaType;
+    _isCameraOn = false;
+    _isFrontCamera = true;
     try {
       _logCallEvent('init_audio_started');
 
@@ -590,8 +661,21 @@ class CallManager {
           }
         } catch (e) {
           _logCallEvent('permission_check_failed', {'error': e.toString()});
-          debugPrint('[Call] Permission check failed, relying on native prompt: $e');
+          debugPrint(
+              '[Call] Permission check failed, relying on native prompt: $e');
         }
+      }
+
+      bool useVideo = mediaType.isVideo;
+      if (useVideo && !kIsWeb) {
+        useVideo = await _ensureCameraPermission();
+        if (!useVideo) _logCallEvent('video_degraded_camera_denied');
+      }
+
+      if (useVideo && _localRenderer == null) {
+        _localRenderer = rtc.RTCVideoRenderer();
+        await _localRenderer!.initialize();
+        await Future.delayed(const Duration(milliseconds: 50));
       }
 
       if (_remoteRenderer == null) {
@@ -600,36 +684,56 @@ class CallManager {
         await Future.delayed(const Duration(milliseconds: 50));
       }
 
-      final constraints = kIsWeb
-          ? {
-        'audio': {
-          'echoCancellation': true,
-          'noiseSuppression': true,
-          'autoGainControl': true,
-        },
-        'video': false
-      }
-          : CallConstants.audioConstraints;
+      final constraints = callMediaConstraints(
+        useVideo ? CallMediaType.video : CallMediaType.voice,
+        web: kIsWeb,
+      );
 
-      _localStream = await rtc.navigator.mediaDevices.getUserMedia(constraints);
+      try {
+        _localStream = await rtc.navigator.mediaDevices.getUserMedia(
+          constraints,
+        );
+      } catch (e) {
+        // A missing or busy camera must not kill an otherwise valid call.
+        if (!useVideo) rethrow;
+        _logCallEvent('video_degraded_no_camera', {'error': e.toString()});
+        useVideo = false;
+        _localStream = await rtc.navigator.mediaDevices.getUserMedia(
+          callMediaConstraints(CallMediaType.voice, web: kIsWeb),
+        );
+        await _disposeLocalRenderer();
+      }
 
       await Future.delayed(const Duration(milliseconds: 50));
 
       _isMuted = false;
-      _speakerOn = false;
-      _speakerRequested = false;
+      // WhatsApp starts a video call on loudspeaker; voice calls keep the
+      // earpiece default they have always used.
+      final bool defaultSpeaker = mediaType.isVideo;
+      _speakerOn = defaultSpeaker;
+      _speakerRequested = defaultSpeaker;
       _speakerRequestId++;
 
       if (!kIsWeb && _localStream!.getAudioTracks().isNotEmpty) {
         try {
-          await _speakerRouter.setDuringCall(false);
+          await _speakerRouter.setDuringCall(defaultSpeaker);
         } catch (e) {
           debugPrint('[Call] Cannot set speakerphone | $e');
         }
       }
 
+      if (useVideo) {
+        _isCameraOn = _localStream!.getVideoTracks().isNotEmpty;
+        if (_isCameraOn && _localRenderer != null) {
+          _localRenderer!.srcObject = _localStream;
+        }
+      }
+
       _logCallEvent('init_audio_completed', {
+        'mediaType': _mediaType.wireValue,
         'hasAudio': _localStream!.getAudioTracks().isNotEmpty,
+        'hasVideo': _localStream!.getVideoTracks().isNotEmpty,
+        'isCameraOn': _isCameraOn,
       });
     } catch (e) {
       _logCallEvent('init_audio_failed', {'error': e.toString()});
@@ -642,6 +746,34 @@ class CallManager {
         }
       }
       rethrow;
+    }
+  }
+
+  Future<bool> _ensureCameraPermission() async {
+    try {
+      var status = await Permission.camera.status;
+      if (!status.isGranted) {
+        status = await Permission.camera.request();
+      }
+      return status.isGranted;
+    } catch (e) {
+      _logCallEvent('camera_permission_check_failed', {
+        'error': e.toString(),
+      });
+      debugPrint('[Call] Camera permission check failed | $e');
+      return false;
+    }
+  }
+
+  Future<void> _disposeLocalRenderer() async {
+    final renderer = _localRenderer;
+    if (renderer == null) return;
+    _localRenderer = null;
+    try {
+      renderer.srcObject = null;
+      await renderer.dispose();
+    } catch (e) {
+      debugPrint('[Call] Local renderer dispose failed | $e');
     }
   }
 
@@ -682,15 +814,74 @@ class CallManager {
     }
   }
 
+  /// Turns the outgoing camera on or off without renegotiating the call.
+  ///
+  /// The track stays in the stream (disabled frames are black) and the peer is
+  /// told to show its "Camera off" placeholder instead of a frozen frame.
+  void toggleCamera() {
+    if (!isVideoCall || _localStream == null) return;
+    final videoTracks = _localStream!.getVideoTracks();
+    if (videoTracks.isEmpty) return;
+
+    try {
+      final track = videoTracks.first;
+      final next = !track.enabled;
+      track.enabled = next;
+      _isCameraOn = next;
+      _logCallEvent('camera_toggled', {'isCameraOn': next});
+      _sendCameraSignal(next);
+    } catch (e) {
+      debugPrint('[Call] Toggle camera failed | $e');
+    }
+  }
+
+  /// Switches between the front and back camera on a video call.
+  Future<void> switchCamera() async {
+    if (!isVideoCall || _localStream == null) return;
+    final videoTracks = _localStream!.getVideoTracks();
+    if (videoTracks.isEmpty) return;
+
+    try {
+      final switched = await rtc.Helper.switchCamera(videoTracks.first);
+      if (switched) {
+        _isFrontCamera = !_isFrontCamera;
+      }
+      _logCallEvent('camera_switched', {
+        'switched': switched,
+        'isFrontCamera': _isFrontCamera,
+      });
+    } catch (e) {
+      _logCallEvent('camera_switch_failed', {'error': e.toString()});
+      debugPrint('[Call] Switch camera failed | $e');
+    }
+  }
+
+  void _sendCameraSignal(bool enabled) {
+    final relay = _currentRelay;
+    final peer = _currentTargetPubkey ?? activePeerPubkey;
+    if (relay == null || peer == null || peer.isEmpty) return;
+    try {
+      relay.sendCallSignal(peer, {
+        'type': CallConstants.signalCamera,
+        'mediaType': _mediaType.wireValue,
+        'cameraOn': enabled,
+      });
+    } catch (e) {
+      debugPrint('[Call] Send camera signal failed | $e');
+    }
+  }
+
   // WebRTC peer connection
-  Future<void> setupPeerConnection(String targetPubkey, dynamic relay, VoidCallback onConnected) async {
+  Future<void> setupPeerConnection(
+      String targetPubkey, dynamic relay, VoidCallback onConnected) async {
     if (_peerConnection != null) return;
     try {
       _logCallEvent('peerconnection_setup_started');
       _currentRelay = relay;
       _currentTargetPubkey = targetPubkey;
 
-      _peerConnection = await rtc.createPeerConnection(CallConstants.getIceConfig(), {
+      _peerConnection =
+          await rtc.createPeerConnection(CallConstants.getIceConfig(), {
         'mandatory': {},
         'optional': [
           {'DtlsSrtpKeyAgreement': true},
@@ -768,6 +959,7 @@ class CallManager {
           sender: sender ?? '',
           eventId: event['id']?.toString() ?? '',
           ignored: true,
+          mediaType: callMediaTypeFromSignal(data),
         ));
         return;
       }
@@ -787,6 +979,10 @@ class CallManager {
           addCandidate(data['data']);
           break;
         case CallConstants.signalAnswer:
+          final answerCameraOn = cameraEnabledFromSignal(data);
+          if (answerCameraOn != null) {
+            remoteCameraOnNotifier.value = answerCameraOn;
+          }
           handleAnswer(
             data['data'],
             () {},
@@ -799,31 +995,67 @@ class CallManager {
             (data['seq'] as num?)?.toInt() ?? 0,
           );
           break;
+        case CallConstants.signalCamera:
+          final cameraOn = cameraEnabledFromSignal(data);
+          if (cameraOn != null) {
+            remoteCameraOnNotifier.value = cameraOn;
+            _logCallEvent('remote_camera_changed', {'cameraOn': cameraOn});
+          }
+          break;
       }
     } catch (e) {
       debugPrint('[Call] Signal handling error | $e');
     }
   }
 
-  void _setupConnectionEvents(String targetPubkey, dynamic relay, VoidCallback onConnected) {
+  void _setupConnectionEvents(
+      String targetPubkey, dynamic relay, VoidCallback onConnected) {
     bool isRemoteTrackAttached = false;
 
-    _peerConnection!.onTrack = (rtc.RTCTrackEvent event) {
-      if (event.track.kind == 'audio' && event.streams.isNotEmpty) {
-        if (_remoteRenderer?.srcObject?.id != event.streams[0].id) {
-          _remoteRenderer?.srcObject = event.streams[0];
-          _logCallEvent('remote_track_attached');
-          if (!isRemoteTrackAttached) {
-            isRemoteTrackAttached = true;
-            onConnected();
+    _peerConnection!.onTrack = (rtc.RTCTrackEvent event) async {
+      final isAudioTrack = event.track.kind == 'audio';
+      final isVideoTrack = event.track.kind == 'video';
 
-            for (final callback in _connectionCallbacks.values) {
-              try {
-                callback();
-              } catch (e) {
-                debugPrint('[Call] Connection callback error | $e');
-              }
-            }
+      // A voice call never renders a remote video track, even if a peer sends
+      // one by mistake. Video calls render both tracks from the same stream.
+      if (isVideoTrack && !isVideoCall) return;
+
+      rtc.MediaStream? stream =
+          event.streams.isNotEmpty ? event.streams[0] : null;
+      if (stream == null && (isAudioTrack || isVideoTrack)) {
+        try {
+          _remoteFallbackStream ??=
+              await rtc.createLocalMediaStream('remote_stream');
+          await _remoteFallbackStream!.addTrack(event.track);
+          stream = _remoteFallbackStream;
+        } catch (e) {
+          debugPrint('[Call] Remote fallback stream failed | $e');
+        }
+      }
+      if (stream == null) return;
+
+      if (_remoteRenderer != null) {
+        if (isVideoTrack) {
+          // Reassign even when stream.id matches (e.g. audio arrived first) so
+          // the renderer binds the newly added video track.
+          _remoteRenderer!.srcObject = stream;
+          remoteVideoRevisionNotifier.value++;
+          _logCallEvent('remote_video_attached');
+        } else if (_remoteRenderer!.srcObject?.id != stream.id) {
+          _remoteRenderer!.srcObject = stream;
+          _logCallEvent('remote_track_attached');
+        }
+      }
+
+      if (isAudioTrack && !isRemoteTrackAttached) {
+        isRemoteTrackAttached = true;
+        onConnected();
+
+        for (final callback in _connectionCallbacks.values) {
+          try {
+            callback();
+          } catch (e) {
+            debugPrint('[Call] Connection callback error | $e');
           }
         }
       }
@@ -851,7 +1083,8 @@ class CallManager {
         }
         _connectionTimeoutTimer?.cancel();
       }
-      if (state == rtc.RTCIceConnectionState.RTCIceConnectionStateDisconnected) {
+      if (state ==
+          rtc.RTCIceConnectionState.RTCIceConnectionStateDisconnected) {
         _handleTransportLoss();
       }
       if (state == rtc.RTCIceConnectionState.RTCIceConnectionStateFailed) {
@@ -906,7 +1139,8 @@ class CallManager {
 
     final timer = Timer(timeout, () {
       if (!completer.isCompleted) {
-        _logCallEvent('ice_gathering_timeout', {'timeout_s': timeout.inSeconds});
+        _logCallEvent(
+            'ice_gathering_timeout', {'timeout_s': timeout.inSeconds});
         completer.complete();
       }
     });
@@ -917,7 +1151,8 @@ class CallManager {
   }
 
   // Signaling handlers
-  Future<void> makeOffer(String targetPubkey, dynamic relay, VoidCallback onConnected) async {
+  Future<void> makeOffer(
+      String targetPubkey, dynamic relay, VoidCallback onConnected) async {
     if (_sharedCallState != CallState.idle || _isMakingOffer) {
       return;
     }
@@ -935,16 +1170,15 @@ class CallManager {
 
       await Future.delayed(const Duration(milliseconds: 200));
 
-      await initAudio();
+      await initAudio(mediaType: _mediaType);
 
       await Future.delayed(const Duration(milliseconds: 200));
 
       await setupPeerConnection(targetPubkey, relay, onConnected);
 
-      final offer = await _peerConnection!.createOffer({
-        'offerToReceiveAudio': true,
-        'offerToReceiveVideo': false,
-      });
+      final offer = await _peerConnection!.createOffer(
+        callOfferOptions(_mediaType),
+      );
       await _peerConnection!.setLocalDescription(offer);
 
       // Vanilla-ICE: wait for candidates to be gathered into the SDP so
@@ -952,11 +1186,14 @@ class CallManager {
       // 20+ candidate events.
       await _waitForIceGatheringComplete();
 
-      final finalSdp = (await _peerConnection!.getLocalDescription())?.sdp ?? offer.sdp;
+      final finalSdp =
+          (await _peerConnection!.getLocalDescription())?.sdp ?? offer.sdp;
 
       relay.sendCallSignal(targetPubkey, {
         'type': CallConstants.signalOffer,
         'data': finalSdp,
+        'mediaType': _mediaType.wireValue,
+        'cameraOn': _isCameraOn,
       });
 
       _setCallState(CallState.ringing);
@@ -975,14 +1212,26 @@ class CallManager {
     }
   }
 
-  Future<void> handleOffer(String remoteSdp, String callerPubkey, dynamic relay, VoidCallback onConnected) async {
+  Future<void> handleOffer(
+    String remoteSdp,
+    String callerPubkey,
+    dynamic relay,
+    VoidCallback onConnected, {
+    CallMediaType mediaType = CallMediaType.voice,
+    bool remoteCameraOn = true,
+  }) async {
     try {
       currentCallDirection = CallType.incoming;
       _wasCallConnected = false;
       _answerProcessed = false;
       _restartSeq = 0;
       _lastRestartSeq = 0;
-      _logCallEvent('handle_offer_received_sending_ringing');
+      setSessionMediaType(mediaType);
+      remoteCameraOnNotifier.value = remoteCameraOn;
+      _logCallEvent('handle_offer_received_sending_ringing', {
+        'mediaType': mediaType.wireValue,
+        'remoteCameraOn': remoteCameraOn,
+      });
       _setCallState(CallState.initializing);
       _currentRelay = relay;
       _currentTargetPubkey = callerPubkey;
@@ -992,15 +1241,15 @@ class CallManager {
         'type': 'ringing',
       });
 
-      await initAudio();
+      await initAudio(mediaType: mediaType);
       await setupPeerConnection(callerPubkey, relay, onConnected);
 
-      await _peerConnection!.setRemoteDescription(rtc.RTCSessionDescription(remoteSdp, 'offer'));
+      await _peerConnection!
+          .setRemoteDescription(rtc.RTCSessionDescription(remoteSdp, 'offer'));
 
-      final answer = await _peerConnection!.createAnswer({
-        'offerToReceiveAudio': true,
-        'offerToReceiveVideo': false,
-      });
+      final answer = await _peerConnection!.createAnswer(
+        callOfferOptions(mediaType),
+      );
       await _peerConnection!.setLocalDescription(answer);
 
       // Move state to `connecting` BEFORE the ICE gathering wait.
@@ -1019,11 +1268,14 @@ class CallManager {
       // Vanilla-ICE: same as makeOffer — embed candidates in the answer.
       await _waitForIceGatheringComplete();
 
-      final finalSdp = (await _peerConnection!.getLocalDescription())?.sdp ?? answer.sdp;
+      final finalSdp =
+          (await _peerConnection!.getLocalDescription())?.sdp ?? answer.sdp;
 
       relay.sendCallSignal(callerPubkey, {
         'type': CallConstants.signalAnswer,
         'data': finalSdp,
+        'mediaType': _mediaType.wireValue,
+        'cameraOn': _isCameraOn,
       });
     } catch (e) {
       debugPrint('[Call] Handle offer failed | $e');
@@ -1031,11 +1283,13 @@ class CallManager {
     }
   }
 
-  Future<void> handleAnswer(String sdp, VoidCallback onConnected, {int? seq}) async {
+  Future<void> handleAnswer(String sdp, VoidCallback onConnected,
+      {int? seq}) async {
     if (_peerConnection == null || _isDisposing) return;
 
     if (seq != null && seq != _restartSeq) {
-      _logCallEvent('restart_answer_ignored', {'seq': seq, 'expected': _restartSeq});
+      _logCallEvent(
+          'restart_answer_ignored', {'seq': seq, 'expected': _restartSeq});
       return;
     }
 
@@ -1047,7 +1301,8 @@ class CallManager {
     // and the second throws InvalidStateError.
     if (_answerProcessed) return;
 
-    if (_peerConnection!.signalingState == rtc.RTCSignalingState.RTCSignalingStateStable) {
+    if (_peerConnection!.signalingState ==
+        rtc.RTCSignalingState.RTCSignalingStateStable) {
       debugPrint('[Call] Connection already stable, skipping duplicate answer');
       return;
     }
@@ -1058,9 +1313,8 @@ class CallManager {
         _setCallState(CallState.connecting);
       }
       _logCallEvent('setting_remote_description_answer');
-      await _peerConnection!.setRemoteDescription(
-          rtc.RTCSessionDescription(sdp, 'answer')
-      );
+      await _peerConnection!
+          .setRemoteDescription(rtc.RTCSessionDescription(sdp, 'answer'));
     } catch (e) {
       // Allow a retry if the SDP was rejected for a transient reason.
       _answerProcessed = false;
@@ -1083,16 +1337,14 @@ class CallManager {
       }
 
       final iceCandidate = rtc.RTCIceCandidate(
-          candidateStr,
-          candidateData['sdpMid']?.toString() ?? '0',
-          mLineIndex
-      );
+          candidateStr, candidateData['sdpMid']?.toString() ?? '0', mLineIndex);
 
       // On web, wait until signaling state is ready
       if (kIsWeb) {
         int retry = 0;
         while (_peerConnection != null &&
-            _peerConnection!.signalingState == rtc.RTCSignalingState.RTCSignalingStateHaveLocalOffer &&
+            _peerConnection!.signalingState ==
+                rtc.RTCSignalingState.RTCSignalingStateHaveLocalOffer &&
             retry < 15) {
           await Future.delayed(const Duration(milliseconds: 200));
           retry++;
@@ -1112,7 +1364,8 @@ class CallManager {
     _connectionTimeoutTimer = Timer(const Duration(seconds: 30), () async {
       if (_sharedCallState != CallState.active) {
         if (_currentRelay != null && _currentTargetPubkey != null) {
-          _currentRelay.sendCallSignal(_currentTargetPubkey!, {'type': 'hangup'});
+          _currentRelay
+              .sendCallSignal(_currentTargetPubkey!, {'type': 'hangup'});
         }
         await stopCall();
       }
@@ -1241,10 +1494,12 @@ class CallManager {
   int _sdpCandidateCount(String? sdp) =>
       RegExp(r'a=candidate:').allMatches(sdp ?? '').length;
 
-  Future<void> _awaitGathering(Completer<void> completer, Duration timeout) async {
+  Future<void> _awaitGathering(
+      Completer<void> completer, Duration timeout) async {
     final timer = Timer(timeout, () {
       if (!completer.isCompleted) {
-        _logCallEvent('ice_gathering_timeout', {'timeout_s': timeout.inSeconds});
+        _logCallEvent(
+            'ice_gathering_timeout', {'timeout_s': timeout.inSeconds});
         completer.complete();
       }
     });
@@ -1276,8 +1531,7 @@ class CallManager {
       final oldUfrag = _sdpUfrag((await pc.getLocalDescription())?.sdp);
       await pc.restartIce();
       final offer = await pc.createOffer({
-        'offerToReceiveAudio': true,
-        'offerToReceiveVideo': false,
+        ...callOfferOptions(_mediaType),
         'iceRestart': true,
         'mandatory': {'IceRestart': true},
       });
@@ -1316,7 +1570,8 @@ class CallManager {
       return;
     }
     if (seq <= _lastRestartSeq) {
-      _logCallEvent('ice_restart_offer_ignored', {'seq': seq, 'last': _lastRestartSeq});
+      _logCallEvent(
+          'ice_restart_offer_ignored', {'seq': seq, 'last': _lastRestartSeq});
       return;
     }
 
@@ -1371,10 +1626,9 @@ class CallManager {
         'candidates': _sdpCandidateCount(sdp),
       });
       await pc.setRemoteDescription(rtc.RTCSessionDescription(sdp, 'offer'));
-      final answer = await pc.createAnswer({
-        'offerToReceiveAudio': true,
-        'offerToReceiveVideo': false,
-      });
+      final answer = await pc.createAnswer(
+        callOfferOptions(_mediaType),
+      );
 
       final gathering = Completer<void>();
       _iceGatheringCompleter = gathering;
@@ -1386,6 +1640,8 @@ class CallManager {
         'type': CallConstants.signalAnswer,
         'seq': seq,
         'data': finalSdp,
+        'mediaType': _mediaType.wireValue,
+        'cameraOn': _isCameraOn,
       });
       _logCallEvent('ice_restart_answer_sent', {
         'seq': seq,
@@ -1431,6 +1687,7 @@ class CallManager {
     final int duration = _actualSeconds;
     final bool wasConnected = _wasCallConnected;
     final CallType directionType = currentCallDirection;
+    final CallMediaType mediaType = _mediaType;
 
     try {
       _cancelAllTimers();
@@ -1454,6 +1711,22 @@ class CallManager {
       if (_peerConnection != null) {
         await _peerConnection!.close();
         _peerConnection = null;
+      }
+
+      if (_remoteFallbackStream != null) {
+        try {
+          await _remoteFallbackStream!.dispose();
+        } catch (_) {}
+        _remoteFallbackStream = null;
+      }
+
+      // Keep the renderers initialized for the next call, but release the
+      // textures so a camera or remote stream cannot stay alive after hangup.
+      try {
+        _localRenderer?.srcObject = null;
+        _remoteRenderer?.srcObject = null;
+      } catch (e) {
+        debugPrint('[Call] Renderer detach failed | $e');
       }
 
       _currentRelay?.onSignalReceived = null;
@@ -1493,6 +1766,7 @@ class CallManager {
           durationSeconds: duration,
           timestampMs: nowMs,
           messageId: bubbleId,
+          mediaType: mediaType,
         );
 
         if (bubbleKey == null) {
@@ -1505,7 +1779,7 @@ class CallManager {
             peerPubkey: peerPubkey,
             peerName: name,
             direction: directionStr,
-            mediaType: 'voice',
+            mediaType: mediaType.wireValue,
             timestamp: nowMs,
             durationSeconds: duration,
           );
@@ -1557,6 +1831,22 @@ class CallManager {
 
   Future<void> dispose() async {
     await stopCall();
+
+    final local = _localRenderer;
+    _localRenderer = null;
+    final remote = _remoteRenderer;
+    _remoteRenderer = null;
+    try {
+      await local?.dispose();
+    } catch (e) {
+      debugPrint('[Call] Local renderer dispose failed | $e');
+    }
+    try {
+      await remote?.dispose();
+    } catch (e) {
+      debugPrint('[Call] Remote renderer dispose failed | $e');
+    }
+
     cleanupAllCallbacks();
   }
 }

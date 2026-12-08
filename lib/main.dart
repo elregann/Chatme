@@ -41,6 +41,7 @@ import 'tab_chat.dart';
 import 'tab_discovery.dart';
 import 'call.dart';
 import 'call_manager.dart';
+import 'calls/call_media_type.dart';
 import 'call_notification_handler.dart';
 import 'ui/auth/create_account_page.dart';
 import 'ui/auth/permission_setup.dart';
@@ -409,6 +410,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
         peerColor: pending.callerColor,
         remoteSdp: pending.remoteSdp,
         autoAccept: true,
+        mediaType: pending.mediaType,
       );
     });
   }
@@ -459,6 +461,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
 
     // Save the room bubble first so the calls tab can never show an entry
     // without a matching bubble.
+    final mediaType = pending?.mediaType ?? CallMediaType.voice;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final bubbleKey = await ChatManager.instance.saveCallBubble(
       myPubkey: AppSettings.instance.myPubkey,
@@ -466,6 +469,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
       direction: 'incoming',
       durationSeconds: 0,
       timestampMs: nowMs,
+      mediaType: mediaType,
     );
 
     if (bubbleKey == null) {
@@ -480,7 +484,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
           peerPubkey: target,
           peerName: callerName,
           direction: 'incoming',
-          mediaType: 'voice',
+          mediaType: mediaType.wireValue,
           timestamp: nowMs,
           durationSeconds: 0,
         ));
@@ -736,6 +740,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
           ts,
           'missed',
           eventId: note.eventId.isEmpty ? null : note.eventId,
+          mediaType: note.mediaType,
         );
       }
 
@@ -781,6 +786,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
     int ts,
     String direction, {
     String? eventId,
+    CallMediaType mediaType = CallMediaType.voice,
   }) async {
     final contact = Hive.box<Contact>('contacts').get(peer);
     final name = contact?.displayName ?? AppSettings.formatDisplayName(peer);
@@ -795,6 +801,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
       durationSeconds: 0,
       timestampMs: ts,
       messageId: eventId,
+      mediaType: mediaType,
       notify: false,
     );
     if (bubbleKey == null) {
@@ -820,7 +827,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
         peerPubkey: peer,
         peerName: name,
         direction: direction,
-        mediaType: 'voice',
+        mediaType: mediaType.wireValue,
         timestamp: ts,
         durationSeconds: 0,
       ));
@@ -855,6 +862,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
             isIncoming: false,
             relay: _relayManager,
             peerColor: manager.activePeerColor ?? Colors.blue,
+            mediaType: manager.mediaType,
             onClose: () {},
           ),
         ),

@@ -3,6 +3,8 @@
 import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'calls/call_media_type.dart';
+import 'calls/call_notification_text.dart';
 import 'core/theme/chatme_colors.dart';
 import 'core/utils/notification_profile.dart';
 import 'core/utils/ongoing_call_style_channel.dart';
@@ -26,10 +28,11 @@ class CallNotificationHandler {
     required String callerName,
     String? nameHint,
     String? avatarHint,
+    CallMediaType mediaType = CallMediaType.voice,
   }) async {
-    const AndroidNotificationAction answerAction = AndroidNotificationAction(
+    final AndroidNotificationAction answerAction = AndroidNotificationAction(
       answerActionId,
-      'Answer',
+      mediaType.isVideo ? 'Video' : 'Answer',
       showsUserInterface: true,
       cancelNotification: true,
       titleColor: ChatmeColors.callAccept,
@@ -71,7 +74,8 @@ class CallNotificationHandler {
     final AndroidNotificationDetails details = AndroidNotificationDetails(
       callChannelId,
       callChannelName,
-      channelDescription: 'Incoming voice calls',
+      channelDescription:
+          mediaType.isVideo ? 'Incoming video calls' : 'Incoming voice calls',
       importance: Importance.max,
       priority: Priority.max,
       category: AndroidNotificationCategory.call,
@@ -92,7 +96,7 @@ class CallNotificationHandler {
         groupConversation: false,
         messages: [
           Message(
-            'Incoming voice call',
+            incomingCallNotificationText(mediaType),
             DateTime.now(),
             Person(
               name: displayName,
@@ -110,7 +114,7 @@ class CallNotificationHandler {
       await plugin.show(
         incomingCallNotificationId,
         displayName,
-        'Incoming voice call',
+        incomingCallNotificationText(mediaType),
         NotificationDetails(android: details),
         payload: callerPubkey,
       );
@@ -138,6 +142,7 @@ class CallNotificationHandler {
     required String peerPubkey,
     required int startedAtMs,
     String? status,
+    CallMediaType mediaType = CallMediaType.voice,
   }) async {
     final android = plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
@@ -145,7 +150,7 @@ class CallNotificationHandler {
 
     final seq = ++_ongoingSeq;
     final showTimer = status == null;
-    final statusText = status ?? 'Ongoing voice call';
+    final statusText = status ?? ongoingCallNotificationText(mediaType);
 
     String displayName = peerName;
     Uint8List? avatarBytes;
@@ -186,7 +191,8 @@ class CallNotificationHandler {
     final details = AndroidNotificationDetails(
       activeCallChannelId,
       'Active Calls',
-      channelDescription: 'Ongoing voice call',
+      channelDescription:
+          mediaType.isVideo ? 'Ongoing video call' : 'Ongoing voice call',
       importance: Importance.low,
       priority: Priority.low,
       category: AndroidNotificationCategory.call,
@@ -240,6 +246,8 @@ class CallNotificationHandler {
         startType: AndroidServiceStartType.startNotSticky,
         foregroundServiceTypes: {
           AndroidServiceForegroundType.foregroundServiceTypeMicrophone,
+          if (mediaType.isVideo)
+            AndroidServiceForegroundType.foregroundServiceTypeCamera,
         },
       );
       foregroundStarted = true;
