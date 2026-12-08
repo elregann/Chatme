@@ -372,6 +372,7 @@ class NotificationHandler {
     required int startedAtMs,
     String? status,
     CallMediaType mediaType = CallMediaType.voice,
+    bool withCamera = false,
   }) async {
     if (kIsWeb) return;
     await CallNotificationHandler.startOngoingCall(
@@ -381,6 +382,7 @@ class NotificationHandler {
       startedAtMs: startedAtMs,
       status: status,
       mediaType: mediaType,
+      withCamera: withCamera,
     );
   }
 

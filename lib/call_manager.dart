@@ -332,6 +332,11 @@ class CallManager {
   CallMediaType get mediaType => _mediaType;
   bool get isVideoCall => _mediaType.isVideo;
   bool get isCameraOn => _isCameraOn;
+
+  /// True only while a real camera track exists. A video call that fell back
+  /// to audio has none, even though its media type is still video.
+  bool get _hasLocalVideoTrack =>
+      _localStream?.getVideoTracks().isNotEmpty ?? false;
   bool get isFrontCamera => _isFrontCamera;
   bool get isRemoteCameraOn => remoteCameraOnNotifier.value;
   List<CallEvent> get callLog => List.unmodifiable(_callLog);
@@ -553,6 +558,7 @@ class CallManager {
         peerPubkey: activePeerPubkey ?? '',
         startedAtMs: (callStartTime ?? DateTime.now()).millisecondsSinceEpoch,
         mediaType: _mediaType,
+        withCamera: _hasLocalVideoTrack,
         status: callStatusText(
           state: newState,
           direction: currentCallDirection,

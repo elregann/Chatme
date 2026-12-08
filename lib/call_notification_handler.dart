@@ -3,6 +3,7 @@
 import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'calls/call_foreground_types.dart';
 import 'calls/call_media_type.dart';
 import 'calls/call_notification_text.dart';
 import 'core/theme/chatme_colors.dart';
@@ -143,6 +144,7 @@ class CallNotificationHandler {
     required int startedAtMs,
     String? status,
     CallMediaType mediaType = CallMediaType.voice,
+    bool withCamera = false,
   }) async {
     final android = plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
@@ -244,11 +246,8 @@ class CallNotificationHandler {
         notificationDetails: details,
         payload: peerPubkey,
         startType: AndroidServiceStartType.startNotSticky,
-        foregroundServiceTypes: {
-          AndroidServiceForegroundType.foregroundServiceTypeMicrophone,
-          if (mediaType.isVideo)
-            AndroidServiceForegroundType.foregroundServiceTypeCamera,
-        },
+        foregroundServiceTypes:
+            ongoingCallForegroundTypes(withCamera: withCamera),
       );
       foregroundStarted = true;
     } catch (e) {
