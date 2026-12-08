@@ -8,6 +8,7 @@ import '../core/theme/chatme_colors.dart';
 import '../core/utils/call_status_text.dart';
 import '../core/utils/duration_utils.dart';
 import '../widgets/user_avatar.dart';
+import 'call_keep_awake.dart';
 import 'video_call_control_bar.dart';
 
 /// Full-screen UI for a 1:1 video call.
@@ -98,6 +99,7 @@ class _VideoCallViewState extends State<VideoCallView> {
   @override
   void initState() {
     super.initState();
+    CallKeepAwake.hold();
     _durationTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && widget.callState == CallState.active) setState(() {});
     });
@@ -133,6 +135,7 @@ class _VideoCallViewState extends State<VideoCallView> {
 
   @override
   void dispose() {
+    CallKeepAwake.release();
     _hideTimer?.cancel();
     _durationTimer?.cancel();
     super.dispose();

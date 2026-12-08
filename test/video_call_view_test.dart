@@ -1,4 +1,5 @@
 import 'package:chatme/call_manager.dart';
+import 'package:chatme/calls/call_keep_awake.dart';
 import 'package:chatme/calls/video_call_control_bar.dart';
 import 'package:chatme/calls/video_call_view.dart';
 import 'package:chatme/relay_manager.dart';
@@ -54,6 +55,22 @@ void main() {
       ),
     );
   }
+
+  testWidgets('the screen stays awake while the video view is on screen',
+      (tester) async {
+    CallKeepAwake.reset();
+    final calls = <bool>[];
+    CallKeepAwake.toggle = (enable) async => calls.add(enable);
+    addTearDown(CallKeepAwake.reset);
+
+    await tester.pumpWidget(
+      host(callState: CallState.active, isAcceptedByMe: true),
+    );
+    expect(calls, [true]);
+
+    await tester.pumpWidget(const SizedBox());
+    expect(calls, [true, false]);
+  });
 
   testWidgets('an incoming call shows the avatar until it is answered',
       (tester) async {
