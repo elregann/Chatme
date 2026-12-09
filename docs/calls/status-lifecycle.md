@@ -91,3 +91,7 @@ teardown from reviving the `active` state and its notification.
 - Android developers, [Create a call notification](https://developer.android.com/develop/ui/views/notifications/call-style):
   `CallStyle` covers incoming and ongoing calls; a finished call's notification
   is removed.
+
+## Video calls
+
+A video call uses the same states and the same labels. The only difference is the pre answer label of an incoming call: `idle`, `initializing` and `ringing` show Incoming Video Call on the call screen instead of Incoming Call. `incomingCallLabel` and the `mediaType` argument of `callStatusText` decide it. The incoming call notification text is separate and reads Incoming video call.

@@ -4,7 +4,7 @@
 
 # Chatme
 
-**Decentralized, end-to-end encrypted messenger with voice calls, voice notes, pictures and videos, built with Flutter on the Nostr protocol.**
+**Decentralized, end-to-end encrypted messenger with voice and video calls, voice notes, pictures and videos, built with Flutter on the Nostr protocol.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform: Android](https://img.shields.io/badge/platform-Android-3DDC84.svg)
@@ -63,13 +63,14 @@ Chatme is an instant messaging app where your identity is a cryptographic key yo
 - Contact profile with a Media tab and a Voice tab.
 - Global search finds people in two places at once: the Chatme directory of `username@chatme` handles, and the wider Nostr ecosystem through **NIP-50** profile search on the Search relays. Chatme names appear first, results are matched by public key, and the relay a result came from is shown under the name. Searching an `npub` or a hex public key looks that profile up directly instead of using full text search.
 
-### Voice calls
-- Peer-to-peer voice calls with WebRTC.
+### Voice and video calls
+- Peer-to-peer voice and video calls with WebRTC. The video button in a chat starts a video call, the phone button starts a voice call.
 - Call signaling over Nostr relays, with no dedicated signaling server.
 - STUN and TURN support for strict networks such as mobile data.
-- Incoming call notifications with Answer and Decline, system ringtone, and caller photo.
+- Incoming call notifications with Answer and Decline, system ringtone, and caller photo. A video call reads Incoming video call and its button reads Video, from the notification to the lockscreen call screen.
+- During a video call you can turn your camera off and on, switch between the front and back camera, and swap the big and small picture. The other side sees when your camera is off. The screen stays awake for the whole call, and a video call still connects, with your camera off, if the camera cannot open. Video calls start on the loudspeaker.
 - Calls reconnect by themselves after a network change, and stay connected while the app is in the background.
-- Call history in the Calls tab and in the chat, including declined and missed calls.
+- Call history in the Calls tab and in the chat, including declined and missed calls. Video calls are marked as video, and a missed video call says so in the notification, the chat and the history.
 - A call from a third person never interrupts a call in progress: it does not ring, and the caller is not told you are busy. If they hang up or give up, it is still recorded as a missed call.
 
 ### Notifications
@@ -141,7 +142,7 @@ Not implemented yet: NIP-65 relay list metadata and NIP-09 event deletion.
 | `24242` | Blossom authorization | Sent to file server | Authorizes one upload. Signed with a throwaway key. |
 | `27235` | HTTP auth | Sent to HTTP server | Authorizes photo uploads and Global ID requests. |
 | [`3329`](docs/kinds/3329.md) | Read receipt (custom) | Inside gift wrap | Chatme specific. Marks a message as read. |
-| [`3330`](docs/kinds/3330.md) | Call signal (custom) | Inside gift wrap | Chatme specific. WebRTC offer, ringing, answer, ICE candidate, ICE restart offer and hang up. |
+| [`3330`](docs/kinds/3330.md) | Call signal (custom) | Inside gift wrap | Chatme specific. WebRTC offer, ringing, answer, ICE candidate, ICE restart offer, camera state and hang up. Voice or video is carried in a `mediaType` field. |
 | [`3331`](docs/kinds/3331.md) | Story post or retract (custom, prototype) | Inside gift wrap | Chatme specific. A picture or video for contacts only with an `expiration` hint, or a retract carrying a `story_delete` tag with the story id. Unsigned rumor. |
 | [`3332`](docs/kinds/3332.md) | Story view receipt (custom, prototype) | Inside gift wrap | Chatme specific. Sent to the story author when a contact views a story, so the author can show a viewers list. Unsigned rumor. |
 
@@ -155,7 +156,7 @@ Kinds `3329`, `3330`, `3331` and `3332` are Chatme's own conventions and are not
 | --- | --- |
 | Framework | Flutter (Dart) |
 | Protocol | Nostr (WebSocket relays), NIP-17, NIP-44 |
-| Voice calls | `flutter_webrtc` |
+| Voice and video calls | `flutter_webrtc`, `wakelock_plus` |
 | Voice notes | `record`, `just_audio`, AES-GCM file encryption |
 | Pictures and videos | `image_picker`, `video_player`, AES-GCM, chunked AES-GCM streaming for videos |
 | Rendering | Skia on Android. Impeller is turned off because its Vulkan backend lost the GPU while playing video on a Samsung phone |
@@ -186,8 +187,8 @@ flutter run
 ### Notes for building your own copy
 - Messaging and calls work over public Nostr relays.
 - Push notifications while the app is closed, and Global ID, need your own Firebase project (`google-services.json` in `android/app/`) and notification Worker.
-- Voice calls across restrictive networks need a TURN server of your own.
-- Voice notes, pictures and videos upload to public Blossom servers and need no setup. Those servers set their own rules, so the defaults may change, and you can pick your own in the app. The app asks for microphone permission to record and camera permission to scan QR codes. With your permission, it also reads the device photo library only to show recent photos and videos in the composer; nothing is uploaded unless you choose to send it.
+- Voice and video calls across restrictive networks need a TURN server of your own. Video uses much more data than voice, so a TURN relay carries more traffic for a video call.
+- Voice notes, pictures and videos upload to public Blossom servers and need no setup. Those servers set their own rules, so the defaults may change, and you can pick your own in the app. The app asks for microphone permission to record and for calls, and camera permission to scan QR codes and for video calls. With your permission, it also reads the device photo library only to show recent photos and videos in the composer; nothing is uploaded unless you choose to send it.
 - Release builds rely on `android/app/proguard-rules.pro` and `android/app/src/main/res/raw/keep.xml`. Keep them, or notifications will break.
 - Release builds are signed with your own keystore and fail without it. Create `android/key.properties` with `keyAlias`, `keyPassword`, `storeFile` and `storePassword`. Debug builds do not need it. The file and the keystore are git ignored, so keep a backup of both: an app signed with a different key cannot update an installed one.
 - Never commit secrets, API keys, or TURN credentials to a public repository.
