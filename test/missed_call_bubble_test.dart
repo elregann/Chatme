@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:bip340/bip340.dart' as bip340;
 import 'package:chatme/call_manager.dart';
 import 'package:chatme/call_overlay.dart';
+import 'package:chatme/calls/call_media_type.dart';
+import 'package:chatme/calls/call_signal_media.dart';
 import 'package:chatme/chat_notification_handler.dart';
 import 'package:chatme/chat_manager.dart';
 import 'package:chatme/core/utils/bg_inbox.dart';
@@ -23,7 +25,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 
 class _FakeRelay {
-  void sendCallSignal(String peerPubkey, Map<String, dynamic> signal) {}
+  final List<Map<String, dynamic>> signals = [];
+
+  void sendCallSignal(String peerPubkey, Map<String, dynamic> signal) {
+    signals.add(Map<String, dynamic>.from(signal));
+  }
 }
 
 class _SilentNotifications extends FlutterLocalNotificationsPlatform {
@@ -59,6 +65,7 @@ void main() {
     await Hive.openBox('chats');
     await Hive.openBox<ChatMessage>('chat_msgs');
     await Hive.openBox<CallLog>('call_logs');
+    await Hive.openBox<String>('profile_pictures');
   });
 
   tearDownAll(() async {
@@ -109,6 +116,25 @@ void main() {
     expect(notes.single.eventId, 'cancel_1');
   });
 
+  test('a foreground video call_cancel keeps its media in the note', () async {
+    await ChatNotificationHandler.handleForegroundMessage(
+      RemoteMessage(
+        messageId: 'cancel_video',
+        data: {
+          'senderPubkey': peer,
+          'senderName': 'ChatMe',
+          'eventId': 'cancel_video',
+          'type': 'call_cancel',
+          'mediaType': 'video',
+        },
+      ),
+      FlutterLocalNotificationsPlugin(),
+    );
+
+    final notes = await BgInbox.takeMissedCalls();
+    expect(notes.single.mediaType, CallMediaType.video);
+  });
+
   test('ending an unanswered incoming call from the overlay stays an incoming call',
       () async {
     final manager = CallManager.instance;
@@ -119,6 +145,33 @@ void main() {
 
     final log = Hive.box<CallLog>('call_logs').values.last;
     expect(log.direction, 'incoming');
+  });
+
+  test('ending a ringing video call from the overlay carries its media', () async {
+    final relay = _FakeRelay();
+    final manager = CallManager.instance;
+    manager.currentCallDirection = CallType.outgoing;
+    manager.setSessionInfo('Peer', peer, Colors.blue);
+    manager.setSessionMediaType(CallMediaType.video);
+
+    await endCallFromOverlay(relay, manager);
+
+    expect(relay.signals, hasLength(1));
+    expect(relay.signals.single['type'], 'hangup');
+    expect(callMediaTypeFromSignal(relay.signals.single), CallMediaType.video);
+  });
+
+  test('ending a ringing voice call from the overlay stays voice', () async {
+    final relay = _FakeRelay();
+    final manager = CallManager.instance;
+    manager.currentCallDirection = CallType.outgoing;
+    manager.setSessionInfo('Peer', peer, Colors.blue);
+    manager.setSessionMediaType(CallMediaType.voice);
+
+    await endCallFromOverlay(relay, manager);
+
+    expect(relay.signals, hasLength(1));
+    expect(callMediaTypeFromSignal(relay.signals.single), CallMediaType.voice);
   });
 
   test('a call log entry never exists without its room bubble', () async {

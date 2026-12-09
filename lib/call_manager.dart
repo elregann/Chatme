@@ -1374,7 +1374,7 @@ class CallManager {
       if (_sharedCallState != CallState.active) {
         if (_currentRelay != null && _currentTargetPubkey != null) {
           _currentRelay
-              .sendCallSignal(_currentTargetPubkey!, {'type': 'hangup'});
+              .sendCallSignal(_currentTargetPubkey!, hangupSignal(_mediaType));
         }
         await stopCall();
       }
@@ -1706,7 +1706,7 @@ class CallManager {
       _queuedRestartSeq = 0;
 
       if (sendHangupSignal && targetPubkey != null && relay != null) {
-        relay.sendCallSignal(targetPubkey, {'type': 'hangup'});
+        relay.sendCallSignal(targetPubkey, hangupSignal(_mediaType));
       }
 
       await Future.delayed(const Duration(milliseconds: 300));

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:proximity_sensor/proximity_sensor.dart';
 import 'call_manager.dart';
 import 'calls/call_media_type.dart';
+import 'calls/call_signal_media.dart';
 import 'calls/video_call_view.dart';
 import 'core/theme/chatme_colors.dart';
 import 'core/utils/call_status_text.dart';
@@ -400,11 +401,14 @@ class _CallScreenState extends State<CallScreen> {
     }
 
     try {
-      if (!isTimeout && widget.relay != null) {
-        widget.relay.sendCallSignal(
-          widget.peerPubkey,
-          {'type': CallConstants.signalHangup},
-        );
+      final hangup = userEndCallSignal(
+        widget.mediaType,
+        isTimeout: isTimeout,
+      );
+      if (hangup != null && widget.relay != null) {
+        // Carry the media type so a caller who gives up while the callee is
+        // locked or offline still produces a "Missed Video Call" push.
+        widget.relay.sendCallSignal(widget.peerPubkey, hangup);
       }
 
       _cancelAllTimers();
@@ -811,10 +815,15 @@ class _CallScreenState extends State<CallScreen> {
     final String? liveLabel = callStatusText(
       state: _callManager.callState,
       direction: direction,
+      mediaType: _isVideoSession ? CallMediaType.video : CallMediaType.voice,
     );
     final String statusStr = _callEnded
         ? callEndedLabel
-        : liveLabel ?? (widget.isIncoming ? "Incoming Call" : "Calling");
+        : liveLabel ??
+            (widget.isIncoming
+                ? incomingCallLabel(
+                    _isVideoSession ? CallMediaType.video : CallMediaType.voice)
+                : "Calling");
 
     return Text(
       statusStr,
@@ -870,9 +879,12 @@ class _CallScreenState extends State<CallScreen> {
   Widget _buildControlSection(bool isDark) {
     // A reopened incoming screen (for example from the floating bar) must not
     // offer "Accept" once the call has already moved past the pre-answer state.
-    final incomingPending = widget.isIncoming &&
-        !_isAcceptedByMe &&
-        _callManager.callState == CallState.idle;
+    final incomingPending = incomingActionsPending(
+      isIncoming: widget.isIncoming,
+      acceptedByMe: _isAcceptedByMe,
+      state: _callManager.callState,
+      callEnded: _callEnded,
+    );
 
     return Container(
       padding: const EdgeInsets.only(top: 20, bottom: 32),

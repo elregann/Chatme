@@ -264,7 +264,13 @@ class ChatNotificationHandler {
       // the app is foregrounded. Keep the same fallback here so the room bubble
       // can still be rebuilt if the relay hangup signal is missed.
       if (senderPubkey.isNotEmpty && eventId.isNotEmpty) {
-        await BgInbox.recordMissedCall(senderPubkey, eventId: eventId);
+        // Keep the media from the push so a cold-start rebuild still knows
+        // this was a video call.
+        await BgInbox.recordMissedCall(
+          senderPubkey,
+          eventId: eventId,
+          mediaType: CallMediaType.fromWire(message.data['mediaType']),
+        );
       }
       return;
     }

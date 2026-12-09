@@ -1,12 +1,32 @@
 // call_status_text.dart
 
 import '../../call_manager.dart';
+import '../../calls/call_media_type.dart';
 
 /// The terminal label shown while the call screen animates out.
 ///
 /// Android has no terminal CallStyle state, so the ongoing notification is
 /// removed instead of showing this text (see docs/calls/status-lifecycle.md).
 const String callEndedLabel = 'Call ended';
+
+/// The pre-answer label of an incoming call screen.
+String incomingCallLabel(CallMediaType mediaType) =>
+    mediaType.isVideo ? 'Incoming Video Call' : 'Incoming Call';
+
+/// Whether the incoming call screen should still offer Accept and Decline.
+///
+/// The latch on [callEnded] keeps both buttons through the `ending` -> `idle`
+/// teardown, so a caller hanging up cannot collapse the bar to one button and
+/// then bring the second one back.
+bool incomingActionsPending({
+  required bool isIncoming,
+  required bool acceptedByMe,
+  required CallState state,
+  required bool callEnded,
+}) {
+  if (!isIncoming || acceptedByMe) return false;
+  return state == CallState.idle || callEnded;
+}
 
 /// Canonical status label for every call surface.
 ///
@@ -25,15 +45,17 @@ const String callEndedLabel = 'Call ended';
 String? callStatusText({
   required CallState state,
   required CallType direction,
+  CallMediaType mediaType = CallMediaType.voice,
 }) {
   final bool isIncoming = direction == CallType.incoming;
+  final String incomingLabel = incomingCallLabel(mediaType);
 
   switch (state) {
     case CallState.idle:
     case CallState.initializing:
-      return isIncoming ? 'Incoming Call' : 'Calling';
+      return isIncoming ? incomingLabel : 'Calling';
     case CallState.ringing:
-      return isIncoming ? 'Incoming Call' : 'Ringing';
+      return isIncoming ? incomingLabel : 'Ringing';
     case CallState.connecting:
       return 'Connecting';
     case CallState.active:

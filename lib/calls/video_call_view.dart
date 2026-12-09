@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 
 import '../call_manager.dart';
+import 'call_media_type.dart';
 import '../core/theme/chatme_colors.dart';
 import '../core/utils/call_status_text.dart';
 import '../core/utils/duration_utils.dart';
@@ -193,8 +194,14 @@ class _VideoCallViewState extends State<VideoCallView> {
       return DurationUtils.formatClock(CallManager.instance.currentDuration);
     }
     final direction = widget.isIncoming ? CallType.incoming : CallType.outgoing;
-    return callStatusText(state: widget.callState, direction: direction) ??
-        (widget.isIncoming ? 'Incoming Call' : 'Calling');
+    return callStatusText(
+          state: widget.callState,
+          direction: direction,
+          mediaType: CallMediaType.video,
+        ) ??
+        (widget.isIncoming
+            ? incomingCallLabel(CallMediaType.video)
+            : 'Calling');
   }
 
   @override
