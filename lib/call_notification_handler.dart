@@ -1,7 +1,6 @@
 // call_notification_handler.dart
 
-import 'dart:typed_data';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'calls/call_foreground_types.dart';
 import 'calls/call_media_type.dart';
@@ -22,15 +21,21 @@ class CallNotificationHandler {
   static const String activeCallChannelId = 'chatme_active_call_channel';
   static const String endCallActionId = 'END_CALL_ACTION';
 
-  /// Heads-up notification for an incoming call with Answer / Decline.
-  static Future<void> showIncomingCall({
-    required FlutterLocalNotificationsPlugin plugin,
+  /// Platform details for the ringing call notification.
+  ///
+  /// A backgrounded app can post this twice: once from the background FCM
+  /// isolate and once from the relay offer. When the call screen is already up
+  /// over the lockscreen, a second alert raises a heads-up on top of it.
+  /// `onlyAlertOnce` keeps the first ring (and its full-screen intent) but makes
+  /// later updates silent; the ringtone comes from the first post's
+  /// `FLAG_INSISTENT` and stops when the notification is cancelled.
+  @visibleForTesting
+  static AndroidNotificationDetails incomingCallNotificationDetails({
+    required String displayName,
     required String callerPubkey,
-    required String callerName,
-    String? nameHint,
-    String? avatarHint,
-    CallMediaType mediaType = CallMediaType.voice,
-  }) async {
+    required CallMediaType mediaType,
+    Uint8List? avatarBytes,
+  }) {
     final AndroidNotificationAction answerAction = AndroidNotificationAction(
       answerActionId,
       mediaType.isVideo ? 'Video' : 'Answer',
@@ -47,6 +52,56 @@ class CallNotificationHandler {
       titleColor: ChatmeColors.callEnd,
     );
 
+    return AndroidNotificationDetails(
+      callChannelId,
+      callChannelName,
+      channelDescription:
+          mediaType.isVideo ? 'Incoming video calls' : 'Incoming voice calls',
+      importance: Importance.max,
+      priority: Priority.max,
+      category: AndroidNotificationCategory.call,
+      visibility: NotificationVisibility.public,
+      fullScreenIntent: true,
+      playSound: true,
+      sound: const UriAndroidNotificationSound('content://settings/system/ringtone'),
+      audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+      additionalFlags: Int32List.fromList(<int>[4]),
+      actions: [declineAction, answerAction],
+      autoCancel: false,
+      ongoing: true,
+      onlyAlertOnce: true,
+      timeoutAfter: 60000,
+      icon: '@drawable/ic_stat_call',
+      shortcutId: 'chat_shortcut_$callerPubkey',
+      styleInformation: MessagingStyleInformation(
+        const Person(name: 'You', key: 'me'),
+        groupConversation: false,
+        messages: [
+          Message(
+            incomingCallNotificationText(mediaType),
+            DateTime.now(),
+            Person(
+              name: displayName,
+              key: callerPubkey,
+              important: true,
+              icon: avatarBytes != null ? ByteArrayAndroidIcon(avatarBytes) : null,
+            ),
+          ),
+        ],
+      ),
+      color: ChatmeColors.notificationAccent,
+    );
+  }
+
+  /// Heads-up notification for an incoming call with Answer / Decline.
+  static Future<void> showIncomingCall({
+    required FlutterLocalNotificationsPlugin plugin,
+    required String callerPubkey,
+    required String callerName,
+    String? nameHint,
+    String? avatarHint,
+    CallMediaType mediaType = CallMediaType.voice,
+  }) async {
     // Resolve local display name and avatar (same logic as chat notifications)
     String displayName = callerName;
     Uint8List? avatarBytes;
@@ -72,43 +127,11 @@ class CallNotificationHandler {
       debugPrint('[Notification] Caller shortcut failed | $e');
     }
 
-    final AndroidNotificationDetails details = AndroidNotificationDetails(
-      callChannelId,
-      callChannelName,
-      channelDescription:
-          mediaType.isVideo ? 'Incoming video calls' : 'Incoming voice calls',
-      importance: Importance.max,
-      priority: Priority.max,
-      category: AndroidNotificationCategory.call,
-      visibility: NotificationVisibility.public,
-      fullScreenIntent: true,
-      playSound: true,
-      sound: const UriAndroidNotificationSound('content://settings/system/ringtone'),
-      audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
-      additionalFlags: Int32List.fromList(<int>[4]),
-      actions: [declineAction, answerAction],
-      autoCancel: false,
-      ongoing: true,
-      timeoutAfter: 60000,
-      icon: '@drawable/ic_stat_call',
-      shortcutId: 'chat_shortcut_$callerPubkey',
-      styleInformation: MessagingStyleInformation(
-        const Person(name: 'You', key: 'me'),
-        groupConversation: false,
-        messages: [
-          Message(
-            incomingCallNotificationText(mediaType),
-            DateTime.now(),
-            Person(
-              name: displayName,
-              key: callerPubkey,
-              important: true,
-              icon: avatarBytes != null ? ByteArrayAndroidIcon(avatarBytes) : null,
-            ),
-          ),
-        ],
-      ),
-      color: ChatmeColors.notificationAccent,
+    final AndroidNotificationDetails details = incomingCallNotificationDetails(
+      displayName: displayName,
+      callerPubkey: callerPubkey,
+      mediaType: mediaType,
+      avatarBytes: avatarBytes,
     );
 
     try {

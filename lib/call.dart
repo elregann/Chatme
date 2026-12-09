@@ -988,6 +988,20 @@ class CallScreenNavigator {
   /// user minimizes it).
   static bool _endedOnScreen = false;
 
+  static const MethodChannel _taskChannel =
+      MethodChannel('com.chatme.app/task');
+
+  /// Sends the app to the background while keeping the activity and the
+  /// Flutter engine alive.
+  static Future<void> _moveTaskToBack() async {
+    if (kIsWeb) return;
+    try {
+      await _taskChannel.invokeMethod('moveToBack');
+    } catch (e) {
+      debugPrint('[CallScreenNavigator] moveToBack failed | $e');
+    }
+  }
+
   static Future<void> showCallScreen({
     required BuildContext context,
     required String peerName,
@@ -1031,12 +1045,19 @@ class CallScreenNavigator {
     } finally {
       _isShowing = false;
       // The call ended while the screen was open and the app was launched by
-      // the ringing notification: leave nothing of ChatMe on screen.
-      if (closeAppWhenCallEnds && _endedOnScreen) {
+      // the ringing notification: send the task to the back. Finishing the
+      // activity here would destroy the engine and make the next launch
+      // cold-start, losing the page that was open before the call.
+      if (callExitAction(
+            closeAppWhenCallEnds: closeAppWhenCallEnds,
+            endedOnScreen: _endedOnScreen,
+          ) ==
+          CallExitAction.moveTaskToBack) {
         _endedOnScreen = false;
 
         // Let stopCall finish first: it saves the call records after closing
-        // the connection, and the app must not be closed before that.
+        // the connection. The engine stays alive, so this is only about
+        // finishing the teardown before the task leaves the foreground.
         for (int i = 0;
             i < 50 && CallManager.instance.callState != CallState.idle;
             i++) {
@@ -1044,7 +1065,7 @@ class CallScreenNavigator {
         }
         await Future.delayed(const Duration(milliseconds: 700));
 
-        SystemNavigator.pop();
+        await _moveTaskToBack();
       }
     }
   }

@@ -81,3 +81,26 @@ bool trackCallEnded({
   if (isLiveCallState(state)) return false;
   return ended;
 }
+
+/// What a finished call screen should do with the app.
+enum CallExitAction {
+  /// Leave the app as it is.
+  none,
+
+  /// Send the whole task to the background, keeping the activity and engine.
+  moveTaskToBack,
+}
+
+/// Decides how a call screen leaves the app when the call ends.
+///
+/// A call opened from a notification can sit over the lockscreen. Closing it
+/// must remove ChatMe from the lockscreen, but finishing the activity destroys
+/// the Flutter engine and makes the next launch cold-start. Backgrounding the
+/// task clears the lockscreen without losing the last page.
+CallExitAction callExitAction({
+  required bool closeAppWhenCallEnds,
+  required bool endedOnScreen,
+}) {
+  if (!closeAppWhenCallEnds || !endedOnScreen) return CallExitAction.none;
+  return CallExitAction.moveTaskToBack;
+}
