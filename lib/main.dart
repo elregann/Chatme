@@ -88,6 +88,32 @@ bool shouldSkipMissedCallNote({
   });
 }
 
+/// Where a notification tap should navigate while the app is alive.
+enum NotificationTapTarget { ignore, chat, activeCall, incomingCall }
+
+/// Maps a notification response to the screen it should open.
+///
+/// Kept pure so the rule can be tested without a widget tree. Action buttons
+/// (Answer, Decline, End, Reply, Mark read) carry an [actionId] and are handled
+/// by their own branches, so they are not navigation taps.
+NotificationTapTarget notificationTapTarget({
+  required int? notificationId,
+  required String? actionId,
+  required String? payload,
+  required bool hasActiveCall,
+}) {
+  if (actionId != null) return NotificationTapTarget.ignore;
+  if (payload == null || payload.isEmpty) return NotificationTapTarget.ignore;
+  if (notificationId == CallNotificationHandler.incomingCallNotificationId) {
+    return NotificationTapTarget.incomingCall;
+  }
+  if (notificationId == CallNotificationHandler.activeCallNotificationId &&
+      hasActiveCall) {
+    return NotificationTapTarget.activeCall;
+  }
+  return NotificationTapTarget.chat;
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -212,11 +238,21 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
           final payload = data['payload'];
 
           if (actionId == null && payload != null) {
-            if (data['id'] == CallNotificationHandler.activeCallNotificationId &&
-                CallManager.instance.callState != CallState.idle) {
-              _openActiveCallScreen();
-            } else {
-              _navigateToChat(payload);
+            switch (notificationTapTarget(
+              notificationId: data['id'] is int ? data['id'] as int : null,
+              actionId: actionId is String ? actionId : null,
+              payload: payload is String ? payload : null,
+              hasActiveCall:
+                  CallManager.instance.callState != CallState.idle,
+            )) {
+              case NotificationTapTarget.incomingCall:
+                _openIncomingCallScreen();
+              case NotificationTapTarget.activeCall:
+                _openActiveCallScreen();
+              case NotificationTapTarget.chat:
+                _navigateToChat(payload);
+              case NotificationTapTarget.ignore:
+                break;
             }
           } else if (actionId == 'REPLY_ACTION' && input != null && payload != null) {
             _relayManager.connectIfNeeded();
@@ -415,6 +451,57 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
         peerColor: pending.callerColor,
         remoteSdp: pending.remoteSdp,
         autoAccept: true,
+        mediaType: pending.mediaType,
+      );
+    });
+  }
+
+  /// Shows the ringing call screen when the user taps the call notification,
+  /// or when Android launches it from the notification's full-screen intent.
+  ///
+  /// The plugin reuses the notification tap intent for the full-screen launch,
+  /// so without this branch that launch fell through to [_navigateToChat] and
+  /// opened the caller's room instead of the call.
+  void _openIncomingCallScreen() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final pending = CallManager.instance.pendingIncoming;
+      if (pending == null) {
+        // A tap on a stale ringing notification must not arm anything while
+        // another call is already live.
+        if (CallManager.instance.callState != CallState.idle) return;
+        // Backgrounded app: the relay may not have delivered the offer yet.
+        // Let the relay open the screen as soon as it arrives, through the
+        // same pending-call contract used by a notification launch.
+        CallManager.instance.openCallScreenOnOffer = true;
+        CallManager.instance.openCallScreenAtMs =
+            DateTime.now().millisecondsSinceEpoch;
+        _relayManager.connectIfNeeded();
+        return;
+      }
+
+      final ctx = navigatorKey.currentContext;
+      if (ctx == null) {
+        // Navigator not ready yet (cold start): retry shortly.
+        Future.delayed(
+          const Duration(milliseconds: 500),
+          _openIncomingCallScreen,
+        );
+        return;
+      }
+      if (CallScreenNavigator.openScreens > 0) return;
+
+      CallScreenNavigator.showCallScreen(
+        context: ctx,
+        peerName: pending.callerName,
+        peerPubkey: pending.callerPubkey,
+        isIncoming: true,
+        relay: _relayManager,
+        peerColor: pending.callerColor,
+        remoteSdp: pending.remoteSdp,
+        autoAccept: false,
+        // A notification can be opened over the lockscreen. Close the app when
+        // the call ends so the main screen is not left sitting on top of it.
+        closeAppWhenCallEnds: true,
         mediaType: pending.mediaType,
       );
     });

@@ -1343,6 +1343,9 @@ class RelayManager {
               CallSignalPushId.cancel(signalEventId);
         }
         CallManager.instance.pendingIncoming = null;
+        // A body tap may have armed the "open when the offer arrives" path;
+        // a hangup means there is nothing left to open.
+        CallManager.instance.openCallScreenOnOffer = false;
         NotificationHandler.cancelIncomingCall();
         CallManager.instance.stopCall();
       }
