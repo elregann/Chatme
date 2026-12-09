@@ -109,6 +109,92 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  group('self-view tile position', () {
+    Future<void> pumpAnswered(WidgetTester tester) async {
+      await tester.pumpWidget(
+        host(callState: CallState.active, isAcceptedByMe: true),
+      );
+      await tester.pump();
+    }
+
+    Offset tileOrigin(WidgetTester tester) =>
+        tester.getTopLeft(find.byKey(VideoCallView.pipKey));
+
+    testWidgets('starts in the top right corner', (tester) async {
+      await pumpAnswered(tester);
+
+      final origin = tileOrigin(tester);
+      final size = tester.getSize(find.byKey(VideoCallView.pipKey));
+      expect(origin.dx + size.width, 800 - 12);
+      expect(origin.dy, 92);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('dragged to the left it settles in the top left corner',
+        (tester) async {
+      await pumpAnswered(tester);
+
+      await tester.drag(find.byKey(VideoCallView.pipKey), const Offset(-600, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(tileOrigin(tester), const Offset(12, 92));
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('dragged down it settles in the bottom right corner',
+        (tester) async {
+      await pumpAnswered(tester);
+      final size = tester.getSize(find.byKey(VideoCallView.pipKey));
+
+      await tester.drag(find.byKey(VideoCallView.pipKey), const Offset(0, 400));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      final origin = tileOrigin(tester);
+      expect(origin.dx + size.width, 800 - 12);
+      expect(origin.dy, 600 - size.height - 96);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a short drag snaps back to the same corner', (tester) async {
+      await pumpAnswered(tester);
+      final before = tileOrigin(tester);
+
+      await tester.drag(find.byKey(VideoCallView.pipKey), const Offset(-20, 10));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(tileOrigin(tester), before);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a tap still swaps the pictures after a move', (tester) async {
+      await tester.pumpWidget(
+        host(
+          callState: CallState.active,
+          isAcceptedByMe: true,
+          isCameraOn: false,
+        ),
+      );
+      await tester.pump();
+
+      await tester.drag(find.byKey(VideoCallView.pipKey), const Offset(-600, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(VideoCallView.pipKey));
+      await tester.pump();
+
+      expect(find.text('Camera off'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
   testWidgets('a peer with the camera off shows the dark placeholder tile',
       (tester) async {
     await tester.pumpWidget(

@@ -10,6 +10,7 @@ import '../core/utils/call_status_text.dart';
 import '../core/utils/duration_utils.dart';
 import '../widgets/user_avatar.dart';
 import 'call_keep_awake.dart';
+import 'pip_corner.dart';
 import 'video_call_control_bar.dart';
 
 /// Full-screen UI for a 1:1 video call.
@@ -85,7 +86,8 @@ class VideoCallView extends StatefulWidget {
 class _VideoCallViewState extends State<VideoCallView> {
   bool _chromeVisible = true;
   bool _swapped = false;
-  double? _pipTop;
+  PipCorner _pipCorner = PipCorner.topRight;
+  Offset? _pipDragOrigin;
   Timer? _hideTimer;
   Timer? _durationTimer;
 
@@ -168,17 +170,31 @@ class _VideoCallViewState extends State<VideoCallView> {
     _scheduleHide();
   }
 
-  void _dragPip(double deltaDy, double maxHeight) {
-    final top = _pipTop ?? _defaultPipTop;
-    final minTop = MediaQuery.paddingOf(context).top + 8;
-    final maxTop =
-        (maxHeight - _pipSize().height - 96).clamp(minTop, double.infinity);
-    setState(() {
-      _pipTop = (top + deltaDy).clamp(minTop, maxTop);
-    });
+  PipBounds _pipBounds(Size area) => PipBounds(
+        area: area,
+        pip: _pipSize(),
+        margin: 12,
+        top: MediaQuery.paddingOf(context).top + 92,
+        bottom: 96,
+      );
+
+  void _pipDragStart(PipBounds bounds) {
+    _pipDragOrigin = pipCornerOrigin(_pipCorner, bounds);
   }
 
-  double get _defaultPipTop => MediaQuery.paddingOf(context).top + 92;
+  void _pipDragUpdate(Offset delta, PipBounds bounds) {
+    final origin = _pipDragOrigin ?? pipCornerOrigin(_pipCorner, bounds);
+    setState(() => _pipDragOrigin = clampPipOrigin(origin + delta, bounds));
+  }
+
+  void _pipDragEnd(PipBounds bounds) {
+    final origin = _pipDragOrigin;
+    if (origin == null) return;
+    setState(() {
+      _pipCorner = nearestPipCorner(origin, bounds);
+      _pipDragOrigin = null;
+    });
+  }
 
   Size _pipSize() {
     final width = MediaQuery.sizeOf(context).width;
@@ -214,6 +230,11 @@ class _VideoCallViewState extends State<VideoCallView> {
           final main = _buildMain();
           final showPip = _answered;
           final pipSize = _pipSize();
+          final pipBounds = _pipBounds(
+            Size(constraints.maxWidth, constraints.maxHeight),
+          );
+          final pipOrigin =
+              _pipDragOrigin ?? pipCornerOrigin(_pipCorner, pipBounds);
 
           return Stack(
             fit: StackFit.expand,
@@ -226,14 +247,21 @@ class _VideoCallViewState extends State<VideoCallView> {
                 ),
               ),
               if (showPip)
-                Positioned(
-                  top: _pipTop ?? _defaultPipTop,
-                  right: 12,
+                AnimatedPositioned(
+                  duration: _pipDragOrigin == null
+                      ? const Duration(milliseconds: 220)
+                      : Duration.zero,
+                  curve: Curves.easeOutCubic,
+                  left: pipOrigin.dx,
+                  top: pipOrigin.dy,
                   child: GestureDetector(
                     key: VideoCallView.pipKey,
                     onTap: _swapViews,
+                    onPanStart: (_) => _pipDragStart(pipBounds),
                     onPanUpdate: (details) =>
-                        _dragPip(details.delta.dy, constraints.maxHeight),
+                        _pipDragUpdate(details.delta, pipBounds),
+                    onPanEnd: (_) => _pipDragEnd(pipBounds),
+                    onPanCancel: () => _pipDragEnd(pipBounds),
                     child: _buildPip(pipSize),
                   ),
                 ),
