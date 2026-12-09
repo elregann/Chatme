@@ -275,6 +275,53 @@ class BgInbox {
     }
   }
 
+  static const String _incomingCallFile = 'incoming_call';
+
+  /// Remembers the media type of the call that is ringing from [peer].
+  ///
+  /// The background isolate writes it when the push arrives, so a cold start
+  /// from the lock screen can open the right ringing screen on the first frame.
+  /// Each ring overwrites the previous one.
+  static Future<void> recordIncomingCall(
+    String peer,
+    CallMediaType mediaType, {
+    int? nowMs,
+  }) async {
+    if (peer.isEmpty || peer.contains(RegExp(r'[\n\r]'))) return;
+    try {
+      final dir = await _dir();
+      final file = File('${dir.path}/$_incomingCallFile');
+      await file.writeAsString(
+        '${nowMs ?? DateTime.now().millisecondsSinceEpoch}\n$peer\n${mediaType.wireValue}',
+        flush: true,
+      );
+    } catch (_) {}
+  }
+
+  /// The media type of the call ringing from [peer], or null when nothing
+  /// fresh was recorded for that contact. Ring pushes live 30 seconds, so an
+  /// older record is ignored.
+  static Future<CallMediaType?> peekIncomingCallMedia(
+    String peer, {
+    int? nowMs,
+    Duration maxAge = const Duration(seconds: 60),
+  }) async {
+    try {
+      final dir = await _dir();
+      final file = File('${dir.path}/$_incomingCallFile');
+      if (!await file.exists()) return null;
+      final lines = (await file.readAsString()).split('\n');
+      if (lines.length < 3) return null;
+      final recordedAt = int.tryParse(lines[0].trim()) ?? 0;
+      if (recordedAt <= 0 || lines[1].trim() != peer) return null;
+      final age = (nowMs ?? DateTime.now().millisecondsSinceEpoch) - recordedAt;
+      if (age > maxAge.inMilliseconds || age < -60000) return null;
+      return CallMediaType.fromWire(lines[2]);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Note that a call from [peer] went unanswered while the app was closed.
   ///
   /// The push id is stored with the note so startup can match it to the bubble

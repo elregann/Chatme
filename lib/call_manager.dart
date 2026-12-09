@@ -223,6 +223,9 @@ class CallManager {
   String? launchCallerPubkey;
   bool launchAutoAccept = false;
 
+  /// Media type of the call that cold started the app from its notification.
+  CallMediaType launchMediaType = CallMediaType.voice;
+
   /// Registered by an open incoming CallScreen, so the notification buttons
   /// can accept or decline through it.
   VoidCallback? incomingScreenAccept;

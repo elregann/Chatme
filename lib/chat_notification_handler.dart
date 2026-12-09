@@ -46,6 +46,7 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 
     // Older pushes and older senders have no media field: stay voice.
     final mediaType = CallMediaType.fromWire(message.data['mediaType']);
+    await BgInbox.recordIncomingCall(senderPubkey, mediaType);
 
     final callPlugin = FlutterLocalNotificationsPlugin();
     await callPlugin.initialize(const InitializationSettings(

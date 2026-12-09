@@ -140,6 +140,11 @@ void main() async {
     // CRITICAL: Set both launch flags BEFORE runApp() to avoid race condition with build()
     CallManager.instance.launchCallerPubkey = await NotificationHandler.peekCallLaunchPubkey();
     CallManager.instance.launchAutoAccept = await NotificationHandler.peekCallLaunchAutoAccept();
+    final launchPeer = CallManager.instance.launchCallerPubkey;
+    CallManager.instance.launchMediaType = (launchPeer != null && launchPeer.isNotEmpty
+            ? await BgInbox.peekIncomingCallMedia(launchPeer)
+            : null) ??
+        CallMediaType.voice;
 
     await NotificationHandler.stopOngoingCall();
 
@@ -970,6 +975,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
                 peerColor: peerColor,
                 onClose: () {},
                 autoAccept: CallManager.instance.launchAutoAccept,
+                mediaType: CallManager.instance.launchMediaType,
               );
             }
             return MainScreen(

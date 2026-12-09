@@ -479,6 +479,7 @@ class _CallScreenState extends State<CallScreen> {
       }
       CallManager.instance.launchCallerPubkey = null;
       CallManager.instance.launchAutoAccept = false;
+      CallManager.instance.launchMediaType = CallMediaType.voice;
       Navigator.of(context).pushReplacementNamed('/');
     } else {
       Navigator.of(context).pop();

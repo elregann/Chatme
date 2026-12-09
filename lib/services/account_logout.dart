@@ -13,6 +13,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:hive/hive.dart';
 
 import '../call_manager.dart';
+import '../calls/call_media_type.dart';
 import '../chat_manager.dart';
 import '../core/utils/bg_inbox.dart';
 import '../core/utils/shortcut_helper.dart';
@@ -94,6 +95,7 @@ class AccountLogout {
     call.autoAnswerPubkey = null;
     call.launchCallerPubkey = null;
     call.launchAutoAccept = false;
+    call.launchMediaType = CallMediaType.voice;
   }
 
   static Future<void> _unsubscribe(String pubkey) async {
