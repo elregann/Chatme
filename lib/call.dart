@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:proximity_sensor/proximity_sensor.dart';
 import 'call_manager.dart';
 import 'calls/call_media_type.dart';
+import 'calls/call_pip.dart';
 import 'calls/call_signal_media.dart';
 import 'calls/video_call_view.dart';
 import 'core/theme/chatme_colors.dart';
@@ -81,7 +82,8 @@ class _CallScreenState extends State<CallScreen> {
   @override
   void initState() {
     super.initState();
-    CallScreenNavigator.openScreens++;
+    CallScreenNavigator.openScreensNotifier.value++;
+    CallPipBridge.inPictureInPicture.addListener(_onPipModeChanged);
     _callEnded = trackCallEnded(
       ended: false,
       state: _callManager.callState,
@@ -144,7 +146,8 @@ class _CallScreenState extends State<CallScreen> {
   void dispose() {
     _cancelAllTimers();
     _cleanupResources();
-    CallScreenNavigator.openScreens--;
+    CallPipBridge.inPictureInPicture.removeListener(_onPipModeChanged);
+    CallScreenNavigator.openScreensNotifier.value--;
     super.dispose();
   }
 
@@ -722,6 +725,10 @@ class _CallScreenState extends State<CallScreen> {
       onMute: _toggleMute,
       onSpeaker: _toggleSpeaker,
       onSwitchCamera: _switchCamera,
+      compact: useCallPipLayout(
+        inPictureInPicture: CallPipBridge.inPictureInPicture.value,
+        callEnded: _callEnded,
+      ),
     );
   }
 
@@ -912,6 +919,10 @@ class _CallScreenState extends State<CallScreen> {
     if (mounted) setState(() {});
   }
 
+  void _onPipModeChanged() {
+    if (mounted) setState(() {});
+  }
+
   void _toggleCamera() {
     _callManager.toggleCamera();
     if (mounted) setState(() {});
@@ -982,7 +993,7 @@ class CallScreenNavigator {
   /// implementation silently did nothing, allowing two offers to stack
   /// two CallScreens.
   static bool _isShowing = false;
-  static int openScreens = 0;
+  static final ValueNotifier<int> openScreensNotifier = ValueNotifier<int>(0);
 
   /// Set by the call screen when it closes because the call ended (not when the
   /// user minimizes it).

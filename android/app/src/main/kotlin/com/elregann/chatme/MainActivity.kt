@@ -2,6 +2,8 @@ package com.elregann.chatme
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.app.PictureInPictureParams
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
@@ -12,6 +14,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.StatFs
 import android.provider.Settings
+import android.util.Rational
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -36,6 +39,7 @@ class MainActivity: FlutterActivity() {
         private var retainedEngine: FlutterEngine? = null
         private var attachedActivity: MainActivity? = null
         @Volatile private var callActive = false
+        @Volatile private var pipEnabled = false
 
         // One worker for the whole process: a file is sealed chunk by chunk, in
         // order, and the platform thread stays free while it happens.
@@ -60,6 +64,52 @@ class MainActivity: FlutterActivity() {
                 engine.destroy()
             }
         }, 1500)
+    }
+
+    // Portrait 9:16, the old 192x108 landscape window rotated.
+    private fun pipParams(): PictureInPictureParams? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(9, 16))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(pipEnabled)
+        }
+        return builder.build()
+    }
+
+    private fun applyPipParams() {
+        val params = pipParams() ?: return
+        try {
+            setPictureInPictureParams(params)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun enterPipIfEnabled(): Boolean {
+        if (!pipEnabled || isInPictureInPictureMode) return false
+        val params = pipParams() ?: return false
+        return try {
+            enterPictureInPictureMode(params)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Android 12+ enters by itself through setAutoEnterEnabled.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) enterPipIfEnabled()
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        flutterEngine?.dartExecutor?.binaryMessenger?.let {
+            MethodChannel(it, TASK_CHANNEL)
+                .invokeMethod("pipModeChanged", isInPictureInPictureMode)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -132,6 +182,19 @@ class MainActivity: FlutterActivity() {
             when (call.method) {
                 "moveToBack" -> {
                     moveTaskToBack(true)
+                    result.success(true)
+                }
+                "setPipEnabled" -> {
+                    pipEnabled = (call.arguments as? Boolean) ?: false
+                    applyPipParams()
+                    result.success(true)
+                }
+                "exitPip" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                        isInPictureInPictureMode
+                    ) {
+                        moveTaskToBack(true)
+                    }
                     result.success(true)
                 }
                 "setCallActive" -> {

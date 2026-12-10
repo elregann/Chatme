@@ -23,6 +23,7 @@ void main() {
     bool isMuted = false,
     bool isSpeakerOn = true,
     bool callEnded = false,
+    bool compact = false,
     String? errorMessage,
   }) {
     return MaterialApp(
@@ -38,6 +39,7 @@ void main() {
           hasError: errorMessage != null,
           errorMessage: errorMessage,
           callEnded: callEnded,
+          compact: compact,
           isMuted: isMuted,
           isSpeakerOn: isSpeakerOn,
           isCameraOn: isCameraOn,
@@ -279,6 +281,26 @@ void main() {
     await tester.tapAt(const Offset(120, 300));
     await tester.pump(const Duration(milliseconds: 250));
     expect(chrome().ignoring, isFalse);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('compact mode shows only the video for the system PiP window',
+      (tester) async {
+    await tester.pumpWidget(
+      host(
+        callState: CallState.active,
+        isAcceptedByMe: true,
+        isRemoteCameraOn: false,
+        compact: true,
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byKey(VideoCallView.viewKey), findsOneWidget);
+    expect(find.byKey(VideoCallView.cameraOffTileKey), findsOneWidget);
+    expect(find.byKey(VideoCallView.pipKey), findsNothing);
+    expect(find.byKey(VideoCallControlBar.capsuleKey), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
   });

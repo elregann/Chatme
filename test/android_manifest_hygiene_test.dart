@@ -28,4 +28,12 @@ void main() {
     expect(manifest.contains('android:showWhenLocked="true"'), isTrue);
     expect(manifest.contains('android:turnScreenOn="true"'), isTrue);
   });
+
+  test('the activity supports a portrait picture-in-picture window', () {
+    expect(manifest.contains('android:supportsPictureInPicture="true"'), isTrue);
+
+    final layout = RegExp(r'<layout[^>]*>').firstMatch(manifest)?.group(0) ?? '';
+    expect(layout, contains('android:minWidth="108dp"'));
+    expect(layout, contains('android:minHeight="192dp"'));
+  });
 }

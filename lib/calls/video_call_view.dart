@@ -36,6 +36,8 @@ class VideoCallView extends StatefulWidget {
   final bool hasError;
   final String? errorMessage;
   final bool callEnded;
+  /// Shows only the remote video, for Android's small system PiP window.
+  final bool compact;
   final bool isMuted;
   final bool isSpeakerOn;
   final bool isCameraOn;
@@ -63,6 +65,7 @@ class VideoCallView extends StatefulWidget {
     required this.hasError,
     required this.errorMessage,
     required this.callEnded,
+    this.compact = false,
     required this.isMuted,
     required this.isSpeakerOn,
     required this.isCameraOn,
@@ -222,6 +225,14 @@ class _VideoCallViewState extends State<VideoCallView> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.compact) {
+      return Container(
+        key: VideoCallView.viewKey,
+        color: ChatmeColors.backgroundPrimary,
+        child: _remoteSide(isMain: true),
+      );
+    }
+
     return Container(
       key: VideoCallView.viewKey,
       color: ChatmeColors.backgroundPrimary,

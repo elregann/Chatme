@@ -1324,7 +1324,7 @@ class RelayManager {
           cm.activePeerColor = incomingPeerColor;
           cm.currentCallDirection = CallType.incoming;
 
-          if (CallScreenNavigator.openScreens == 0) {
+          if (CallScreenNavigator.openScreensNotifier.value == 0) {
             NotificationHandler.showIncomingCall(
               callerPubkey: callerPubkey,
               callerName: finalDisplayName,

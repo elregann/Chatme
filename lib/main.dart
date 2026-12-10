@@ -42,6 +42,8 @@ import 'tab_discovery.dart';
 import 'call.dart';
 import 'call_manager.dart';
 import 'calls/call_media_type.dart';
+import 'calls/call_pip.dart';
+import 'calls/call_pip_host.dart';
 import 'call_notification_handler.dart';
 import 'ui/auth/create_account_page.dart';
 import 'ui/auth/permission_setup.dart';
@@ -226,7 +228,11 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
       _notificationPort = ReceivePort();
       IsolateNameServer.registerPortWithName(_notificationPort!.sendPort, 'chatme_notification_port');
       const MethodChannel('com.chatme.app/task').setMethodCallHandler((call) async {
-        if (call.method == 'openActiveCall') _openActiveCallScreen();
+        if (call.method == 'openActiveCall') {
+          _openActiveCallScreen();
+        } else if (call.method == 'pipModeChanged') {
+          CallPipBridge.onNativePipModeChanged(call.arguments == true);
+        }
       });
       _notificationPort!.listen((dynamic data) async {
         if (data is Map) {
@@ -488,7 +494,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
         );
         return;
       }
-      if (CallScreenNavigator.openScreens > 0) return;
+      if (CallScreenNavigator.openScreensNotifier.value > 0) return;
 
       CallScreenNavigator.showCallScreen(
         context: ctx,
@@ -944,7 +950,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
       final ctx = navigatorKey.currentContext;
       final manager = CallManager.instance;
       if (ctx == null || manager.callState == CallState.idle) return;
-      if (CallScreenNavigator.openScreens > 0) return;
+      if (CallScreenNavigator.openScreensNotifier.value > 0) return;
       Navigator.of(ctx).push(
         MaterialPageRoute(
           fullscreenDialog: true,
@@ -1037,6 +1043,16 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
         theme: _buildTheme(),
         darkTheme: _buildTheme(),
         initialRoute: '/',
+        builder: (context, child) => CallPipHost(
+          manager: CallManager.instance,
+          relayManager: _relayManager,
+          inPictureInPicture: CallPipBridge.inPictureInPicture,
+          openScreens: CallScreenNavigator.openScreensNotifier,
+          setAutoEnter: CallPipBridge.setAutoEnter,
+          exitPip: CallPipBridge.exit,
+          onOpenCall: _openActiveCallScreen,
+          child: child ?? const SizedBox.shrink(),
+        ),
         routes: {
           '/': (context) {
             if (!AppSettings.instance.hasIdentity) {
