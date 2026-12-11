@@ -11,7 +11,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import android.util.Rational
 import android.view.Gravity
 import android.view.ViewGroup
@@ -126,21 +125,12 @@ class PipVideoActivity : Activity() {
         boundTrack = null
 
         if (cameraOn && trackId.isNotEmpty()) {
-            val owner = plugin
-            val shared = FlutterWebRTCPlugin.sharedSingleton
-            val track = (owner ?: shared)?.getRemoteTrack(trackId)
-            Log.d(
-                "PipVideo",
-                "update trackId=$trackId owner=${owner != null} " +
-                    "sameAsShared=${owner === shared} " +
-                    "track=${track?.javaClass?.simpleName} kind=${track?.kind()}"
-            )
+            val owner = plugin ?: FlutterWebRTCPlugin.sharedSingleton
+            val track = owner?.getRemoteTrack(trackId)
             if (track is VideoTrack) {
                 track.addSink(renderer)
                 boundTrack = track
             }
-        } else {
-            Log.d("PipVideo", "update skipped trackId=$trackId cameraOn=$cameraOn")
         }
 
         val showing = boundTrack != null

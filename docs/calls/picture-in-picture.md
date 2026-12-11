@@ -24,7 +24,10 @@ PiP window are visible together. Back on the main page does the same and then
 moves the app to the back.
 
 `PipVideoActivity` looks up the remote `VideoTrack` through
-`FlutterWebRTCPlugin.sharedSingleton.getRemoteTrack(trackId)` and renders it in
+`getRemoteTrack(trackId)` on the `FlutterWebRTCPlugin` of the engine that runs
+the call, taken from `flutterEngine.plugins` in `MainActivity`. It does not use
+`FlutterWebRTCPlugin.sharedSingleton`, because a background engine can replace
+that instance with one that knows no peer connection. The track is rendered in
 a `SurfaceViewRenderer` that shares the plugin's EGL context. When the remote
 camera is off it shows the peer name on black. `CallPipHost` calls
 `CallPipWindow.sync` when the remote video changes.

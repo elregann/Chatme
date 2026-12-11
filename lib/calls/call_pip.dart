@@ -140,16 +140,11 @@ class CallPipWindow {
       tracked: manager.remoteVideoTrackId,
       streamTrackIds: [for (final t in tracks) t.id ?? ''],
     );
-    final payload = callPipWindowPayload(
+    return callPipWindowPayload(
       trackId: trackId,
       name: manager.activePeerName ?? '',
       cameraOn: manager.isRemoteCameraOn,
     );
-    debugPrint(
-      '[CallPip] payload trackId=${payload['trackId']} '
-      'cameraOn=${payload['cameraOn']} streamTracks=${tracks.length}',
-    );
-    return payload;
   }
 
   static Future<void> _invoke(String method, [Object? arguments]) async {
