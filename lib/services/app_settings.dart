@@ -7,6 +7,7 @@ import 'package:hive/hive.dart';
 import 'package:bip340/bip340.dart' as bip340;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
+import '../calls/call_video_quality.dart';
 import '../core/crypto/key_generator.dart';
 import '../core/utils/bio_text.dart';
 import '../core/utils/shortcut_helper.dart';
@@ -63,6 +64,10 @@ class AppSettings {
   /// Copies received photos to the Chatme album of the gallery.
   bool saveToGalleryEnabled = false;
 
+  /// Outgoing video size for calls. [CallVideoQuality.auto] is the balanced
+  /// 540p default.
+  CallVideoQuality videoCallQuality = CallVideoQuality.auto;
+
   /// Relays where others deliver messages to us (announced as kind 10050).
   List<String> inboxRelays = List.of(RelayDefaults.inbox);
 
@@ -111,6 +116,12 @@ class AppSettings {
       linkPreviewsEnabled = settingsBox.get('link_previews_enabled', defaultValue: false);
       readReceiptsEnabled = settingsBox.get('read_receipts_enabled', defaultValue: true);
       saveToGalleryEnabled = settingsBox.get('save_to_gallery', defaultValue: false);
+      videoCallQuality = CallVideoQuality.fromId(
+        settingsBox.get(
+          'call_video_quality',
+          defaultValue: CallVideoQuality.auto.id,
+        ),
+      );
 
       final relayLists = RelayLists.fromStored(
         settingsBox.get('relays_inbox'),
@@ -164,6 +175,22 @@ class AppSettings {
     saveToGalleryEnabled = value;
     final settingsBox = Hive.box('settings');
     await settingsBox.put('save_to_gallery', value);
+  }
+
+  Future<void> setVideoCallQuality(CallVideoQuality quality) async {
+    if (videoCallQuality == quality) return;
+    final previous = videoCallQuality;
+    // Set the field before the write so listeners rebuilt by Hive already see
+    // the new value.
+    videoCallQuality = quality;
+    final settingsBox = Hive.box('settings');
+    try {
+      await settingsBox.put('call_video_quality', quality.id);
+    } catch (e) {
+      // Keep memory on the value that is still on disk.
+      videoCallQuality = previous;
+      rethrow;
+    }
   }
 
   Future<void> setReadReceiptsEnabled(bool value) async {

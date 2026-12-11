@@ -1,4 +1,5 @@
 import 'call_media_type.dart';
+import 'call_video_quality.dart';
 
 /// The audio constraints every call has always used.
 ///
@@ -22,11 +23,12 @@ const Map<String, dynamic> _webAudioConstraints = {
 
 /// Constraints for `getUserMedia`.
 ///
-/// Voice returns the unchanged audio-only map. Video adds the front camera,
-/// with a modest resolution that keeps the first frame quick on mobile data.
+/// Voice returns the unchanged audio-only map, so the voice path never depends
+/// on [quality]. Video adds the front camera at the size chosen by [quality].
 Map<String, dynamic> callMediaConstraints(
   CallMediaType mediaType, {
   bool web = false,
+  CallVideoQuality quality = CallVideoQuality.auto,
 }) {
   if (!mediaType.isVideo) {
     return {
@@ -35,14 +37,25 @@ Map<String, dynamic> callMediaConstraints(
     };
   }
 
+  // Browsers accept the explicit ideal form. The native plugin reads a bare
+  // number reliably; its nested `ideal` parsing is not dependable.
+  final video = web
+      ? <String, dynamic>{
+          'facingMode': 'user',
+          'width': {'ideal': quality.width},
+          'height': {'ideal': quality.height},
+          'frameRate': {'ideal': quality.frameRate},
+        }
+      : <String, dynamic>{
+          'facingMode': 'user',
+          'width': quality.width,
+          'height': quality.height,
+          'frameRate': quality.frameRate,
+        };
+
   return {
     'audio': web ? _webAudioConstraints : voiceAudioConstraints,
-    'video': {
-      'facingMode': 'user',
-      'width': {'ideal': 1280},
-      'height': {'ideal': 720},
-      'frameRate': {'ideal': 30},
-    },
+    'video': video,
   };
 }
 

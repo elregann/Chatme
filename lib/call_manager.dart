@@ -700,6 +700,7 @@ class CallManager {
       final constraints = callMediaConstraints(
         useVideo ? CallMediaType.video : CallMediaType.voice,
         web: kIsWeb,
+        quality: AppSettings.instance.videoCallQuality,
       );
 
       try {
