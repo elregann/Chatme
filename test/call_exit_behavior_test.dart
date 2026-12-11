@@ -47,4 +47,16 @@ void main() {
       );
     },
   );
+
+  test('leaving a live video call screen opens the separate PiP window', () {
+    final source = File('lib/call.dart').readAsStringSync();
+
+    expect(
+      source,
+      matches(RegExp(
+        r"_logCallEvent\('navigating_to_background'\);\s*_openPipWindowIfLive\(\);",
+      )),
+    );
+    expect(source.contains('CallPipWindow.openIfLive('), isTrue);
+  });
 }

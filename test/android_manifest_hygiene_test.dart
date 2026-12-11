@@ -36,4 +36,16 @@ void main() {
     expect(layout, contains('android:minWidth="108dp"'));
     expect(layout, contains('android:minHeight="192dp"'));
   });
+
+  test('the PiP video window lives in its own task', () {
+    final start = manifest.indexOf('android:name=".PipVideoActivity"');
+    expect(start, isNonNegative);
+    final end = manifest.indexOf('/>', start);
+    final block = manifest.substring(start, end);
+
+    expect(block, contains('android:taskAffinity="com.elregann.chatme.pip"'));
+    expect(block, contains('android:launchMode="singleTask"'));
+    expect(block, contains('android:excludeFromRecents="true"'));
+    expect(block, contains('android:supportsPictureInPicture="true"'));
+  });
 }

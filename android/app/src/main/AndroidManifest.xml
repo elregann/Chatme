@@ -59,6 +59,17 @@
             android:foregroundServiceType="microphone|camera" />
 
         <activity
+            android:name=".PipVideoActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.elregann.chatme.pip"
+            android:excludeFromRecents="true"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+
+        <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"

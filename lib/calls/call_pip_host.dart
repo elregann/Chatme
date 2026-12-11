@@ -27,6 +27,8 @@ class CallPipHost extends StatefulWidget {
   final Future<void> Function(bool enabled) setAutoEnter;
   final Future<void> Function() exitPip;
   final VoidCallback onOpenCall;
+  final Future<void> Function(CallManager manager) syncPipWindow;
+  final Future<void> Function() closePipWindow;
   final Widget child;
 
   const CallPipHost({
@@ -38,6 +40,8 @@ class CallPipHost extends StatefulWidget {
     required this.setAutoEnter,
     required this.exitPip,
     required this.onOpenCall,
+    this.syncPipWindow = CallPipWindow.sync,
+    this.closePipWindow = CallPipWindow.close,
     required this.child,
   });
 
@@ -50,6 +54,7 @@ class _CallPipHostState extends State<CallPipHost> {
   bool _awake = false;
   bool _lastLive = false;
   bool _lastInPip = false;
+  bool _lastCallScreenOpen = false;
 
   bool get _live => isVideoCallPipLive(
         state: widget.manager.callStateNotifier.value,
@@ -103,6 +108,7 @@ class _CallPipHostState extends State<CallPipHost> {
   }
 
   void _refresh() {
+    if (_live) widget.syncPipWindow(widget.manager);
     if (mounted) setState(() {});
   }
 
@@ -130,6 +136,13 @@ class _CallPipHostState extends State<CallPipHost> {
 
     if (wasLive && !live && inPip) {
       widget.exitPip();
+    }
+
+    final screenOpen = widget.openScreens.value > 0;
+    final screenJustOpened = screenOpen && !_lastCallScreenOpen;
+    _lastCallScreenOpen = screenOpen;
+    if ((wasLive && !live) || screenJustOpened) {
+      widget.closePipWindow();
     }
 
     if (leftPip && live && widget.openScreens.value == 0) {

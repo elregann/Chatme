@@ -122,6 +122,60 @@ void main() {
     });
   });
 
+  group('shouldOpenCallPipWindow', () {
+    bool open({
+      bool isAndroid = true,
+      bool inPip = false,
+      CallState state = CallState.active,
+      bool video = true,
+      bool ended = false,
+      bool error = false,
+    }) =>
+        shouldOpenCallPipWindow(
+          isAndroid: isAndroid,
+          inPictureInPicture: inPip,
+          state: state,
+          isVideoCall: video,
+          callEnded: ended,
+          hasError: error,
+        );
+
+    test('opens for a live video call on Android', () {
+      expect(open(), isTrue);
+      expect(open(state: CallState.connecting), isTrue);
+      expect(open(state: CallState.reconnecting), isTrue);
+    });
+
+    test('does not open off Android or while already in PiP', () {
+      expect(open(isAndroid: false), isFalse);
+      expect(open(inPip: true), isFalse);
+    });
+
+    test('does not open for voice, ended or failed calls', () {
+      expect(open(video: false), isFalse);
+      expect(open(ended: true), isFalse);
+      expect(open(error: true), isFalse);
+      expect(open(state: CallState.ending), isFalse);
+    });
+  });
+
+  group('callPipWindowPayload', () {
+    test('keeps the camera on only when a track id exists', () {
+      expect(
+        callPipWindowPayload(trackId: 't1', name: 'Alice', cameraOn: true),
+        {'trackId': 't1', 'name': 'Alice', 'cameraOn': true},
+      );
+      expect(
+        callPipWindowPayload(trackId: null, name: 'Alice', cameraOn: true),
+        {'trackId': '', 'name': 'Alice', 'cameraOn': false},
+      );
+      expect(
+        callPipWindowPayload(trackId: 't1', name: 'Alice', cameraOn: false),
+        {'trackId': 't1', 'name': 'Alice', 'cameraOn': false},
+      );
+    });
+  });
+
   group('useCallPipLayout', () {
     test('compact layout is used only inside system PiP for a live call', () {
       expect(

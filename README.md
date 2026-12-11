@@ -69,7 +69,7 @@ Chatme is an instant messaging app where your identity is a cryptographic key yo
 - STUN and TURN support for strict networks such as mobile data.
 - Incoming call notifications with Answer and Decline, system ringtone, and caller photo. A video call reads Incoming video call and its button reads Video, from the notification to the lockscreen call screen.
 - During a video call you can turn your camera off and on, switch between the front and back camera, and swap the big and small picture. The other side sees when your camera is off. The screen stays awake for the whole call, and a video call still connects, with your camera off, if the camera cannot open. Video calls start on the loudspeaker.
-- Minimize a video call with Back: you return to the page you came from while the call keeps running in the ongoing notification. Leaving the app shows the call in Android's portrait picture-in-picture window, and tapping that window brings the video call back.
+- Minimize a video call with Back: you return to the page you came from, a small portrait picture-in-picture window shows the video on top of it, and the call keeps running in the ongoing notification. Pressing Home shows the call in that window too, and tapping the window brings the video call back.
 - Calls reconnect by themselves after a network change, and stay connected while the app is in the background.
 - Call history in the Calls tab and in the chat, including declined and missed calls. Video calls are marked as video, and a missed video call says so in the notification, the chat and the history.
 - A call from a third person never interrupts a call in progress: it does not ring, and the caller is not told you are busy. If they hang up or give up, it is still recorded as a missed call.

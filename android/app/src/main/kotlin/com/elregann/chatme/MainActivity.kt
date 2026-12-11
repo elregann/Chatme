@@ -38,6 +38,10 @@ class MainActivity: FlutterActivity() {
         private const val EXTRA_SHORTCUT_PUBKEY = "pubkey"
         private var retainedEngine: FlutterEngine? = null
         private var attachedActivity: MainActivity? = null
+
+        fun refreshPip() {
+            attachedActivity?.applyPipParams()
+        }
         @Volatile private var callActive = false
         @Volatile private var pipEnabled = false
 
@@ -72,7 +76,7 @@ class MainActivity: FlutterActivity() {
         val builder = PictureInPictureParams.Builder()
             .setAspectRatio(Rational(9, 16))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            builder.setAutoEnterEnabled(pipEnabled)
+            builder.setAutoEnterEnabled(pipAllowed())
         }
         return builder.build()
     }
@@ -85,8 +89,11 @@ class MainActivity: FlutterActivity() {
         }
     }
 
+    // The separate PiP window owns the call video while it exists.
+    private fun pipAllowed(): Boolean = pipEnabled && !PipVideoActivity.requested
+
     private fun enterPipIfEnabled(): Boolean {
-        if (!pipEnabled || isInPictureInPictureMode) return false
+        if (!pipAllowed() || isInPictureInPictureMode) return false
         val params = pipParams() ?: return false
         return try {
             enterPictureInPictureMode(params)
@@ -118,8 +125,9 @@ class MainActivity: FlutterActivity() {
         // saved state, so an old tap is not replayed.
         if (savedInstanceState == null) captureShortcutIntent(intent)
         super.onCreate(savedInstanceState)
-        val tappedOngoing = intent?.action == "SELECT_NOTIFICATION" &&
-                intent?.getIntExtra("notificationId", -1) == 888889
+        val tappedOngoing = (intent?.action == "SELECT_NOTIFICATION" &&
+                intent?.getIntExtra("notificationId", -1) == 888889) ||
+                intent?.getBooleanExtra("openCall", false) == true
         if (tappedOngoing && callActive) {
             flutterEngine?.dartExecutor?.binaryMessenger?.let {
                 MethodChannel(it, TASK_CHANNEL).invokeMethod("openActiveCall", null)
@@ -129,6 +137,12 @@ class MainActivity: FlutterActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.getBooleanExtra("openCall", false) && callActive) {
+            intent.removeExtra("openCall")
+            flutterEngine?.dartExecutor?.binaryMessenger?.let {
+                MethodChannel(it, TASK_CHANNEL).invokeMethod("openActiveCall", null)
+            }
+        }
         // singleTop: a shortcut tapped while the activity is alive arrives here.
         // Dart looks for it on the next resume.
         captureShortcutIntent(intent)
@@ -182,6 +196,30 @@ class MainActivity: FlutterActivity() {
             when (call.method) {
                 "moveToBack" -> {
                     moveTaskToBack(true)
+                    result.success(true)
+                }
+                "showPipWindow" -> {
+                    val args = call.arguments as? Map<*, *>
+                    val shown = PipVideoActivity.show(
+                        this,
+                        args?.get("trackId") as? String ?: "",
+                        args?.get("name") as? String ?: "",
+                        args?.get("cameraOn") as? Boolean ?: false
+                    )
+                    applyPipParams()
+                    result.success(shown)
+                }
+                "updatePipWindow" -> {
+                    val args = call.arguments as? Map<*, *>
+                    PipVideoActivity.current?.update(
+                        args?.get("trackId") as? String ?: "",
+                        args?.get("name") as? String ?: "",
+                        args?.get("cameraOn") as? Boolean ?: false
+                    )
+                    result.success(true)
+                }
+                "closePipWindow" -> {
+                    PipVideoActivity.current?.finishAndRemoveTask()
                     result.success(true)
                 }
                 "setPipEnabled" -> {

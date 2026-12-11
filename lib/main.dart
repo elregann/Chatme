@@ -1183,6 +1183,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         return RootBackGuard(
           allowExit: callState == CallState.idle,
           onMoveToBack: () {
+            unawaited(CallPipWindow.openIfLive(CallManager.instance));
             const MethodChannel('com.chatme.app/task')
                 .invokeMethod('moveToBack');
           },

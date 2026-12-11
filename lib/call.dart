@@ -478,6 +478,15 @@ class _CallScreenState extends State<CallScreen> {
     SystemNavigator.pop();
   }
 
+  void _openPipWindowIfLive() {
+    if (_isEndingCall || _closing) return;
+    unawaited(CallPipWindow.openIfLive(
+      _callManager,
+      callEnded: _callEnded,
+      hasError: _hasError,
+    ));
+  }
+
   void _minimize() {
     if (ModalRoute.of(context)?.isFirst == true) {
       if (!_isAcceptedByMe) {
@@ -487,6 +496,7 @@ class _CallScreenState extends State<CallScreen> {
       CallManager.instance.launchCallerPubkey = null;
       CallManager.instance.launchAutoAccept = false;
       CallManager.instance.launchMediaType = CallMediaType.voice;
+      _openPipWindowIfLive();
       Navigator.of(context).pushReplacementNamed('/');
     } else {
       Navigator.of(context).pop();
@@ -638,6 +648,7 @@ class _CallScreenState extends State<CallScreen> {
       onPopInvokedWithResult: (bool didPop, Object? result) {
         if (didPop) {
           _logCallEvent('navigating_to_background');
+          _openPipWindowIfLive();
         } else {
           _minimize();
         }

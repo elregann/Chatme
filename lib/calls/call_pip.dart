@@ -16,6 +16,38 @@ bool isVideoCallPipLive({
       state == CallState.reconnecting;
 }
 
+/// Whether leaving the call screen should open the separate PiP window.
+bool shouldOpenCallPipWindow({
+  required bool isAndroid,
+  required bool inPictureInPicture,
+  required CallState state,
+  required bool isVideoCall,
+  required bool callEnded,
+  required bool hasError,
+}) {
+  if (!isAndroid || inPictureInPicture) return false;
+  return isVideoCallPipLive(
+    state: state,
+    isVideoCall: isVideoCall,
+    callEnded: callEnded,
+    hasError: hasError,
+  );
+}
+
+/// What the native PiP window needs to draw the remote side of the call.
+Map<String, Object> callPipWindowPayload({
+  required String? trackId,
+  required String name,
+  required bool cameraOn,
+}) {
+  final hasTrack = trackId != null && trackId.isNotEmpty;
+  return {
+    'trackId': hasTrack ? trackId : '',
+    'name': name,
+    'cameraOn': cameraOn && hasTrack,
+  };
+}
+
 /// Video overlay drawn over the whole activity while Android shows system PiP.
 bool shouldShowSystemPipVideo({
   required bool inPictureInPicture,
@@ -80,4 +112,53 @@ class CallPipBridge {
       inPictureInPicture.value = active;
     }
   }
+}
+
+/// Separate native PiP window (its own task) that shows only the remote video,
+/// so the page the user came from stays full screen behind it.
+class CallPipWindow {
+  CallPipWindow._();
+
+  static const MethodChannel _channel = MethodChannel('com.chatme.app/task');
+
+  static Map<String, Object> _payload(CallManager manager) {
+    final tracks = manager.remoteRenderer?.srcObject?.getVideoTracks();
+    final trackId = (tracks == null || tracks.isEmpty) ? null : tracks.first.id;
+    return callPipWindowPayload(
+      trackId: trackId,
+      name: manager.activePeerName ?? '',
+      cameraOn: manager.isRemoteCameraOn,
+    );
+  }
+
+  static Future<void> _invoke(String method, [Object? arguments]) async {
+    if (!CallPipBridge.isAndroid) return;
+    try {
+      await _channel.invokeMethod<void>(method, arguments);
+    } catch (e) {
+      debugPrint('[CallPip] $method failed | $e');
+    }
+  }
+
+  static Future<void> openIfLive(
+    CallManager manager, {
+    bool callEnded = false,
+    bool hasError = false,
+  }) async {
+    final allowed = shouldOpenCallPipWindow(
+      isAndroid: CallPipBridge.isAndroid,
+      inPictureInPicture: CallPipBridge.inPictureInPicture.value,
+      state: manager.callState,
+      isVideoCall: manager.isVideoCall,
+      callEnded: callEnded,
+      hasError: hasError,
+    );
+    if (!allowed) return;
+    await _invoke('showPipWindow', _payload(manager));
+  }
+
+  static Future<void> sync(CallManager manager) =>
+      _invoke('updatePipWindow', _payload(manager));
+
+  static Future<void> close() => _invoke('closePipWindow');
 }

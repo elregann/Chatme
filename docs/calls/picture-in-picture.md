@@ -3,11 +3,36 @@
 Chatme shows a video call outside the app through Android's system
 picture-in-picture window. There is no floating video inside the app itself.
 
+Android shrinks a whole activity into the PiP window, so one activity cannot
+show both a full page and a PiP window. Chatme therefore uses two ways:
+
+1. Back from the call screen, or Back on the main page, opens a second native
+   activity (`PipVideoActivity`) in its own task. It draws only the remote
+   video and enters PiP, while the page the user came from stays full screen.
+   Signal Android uses the same layout: its call activity declares
+   `taskAffinity=".calling"` and `launchMode="singleTask"` and is launched with
+   `FLAG_ACTIVITY_NEW_TASK`.
+2. Home, or the Home gesture, shrinks the main activity itself.
+
 ## Inside the app
 
 Back and the down-chevron pop the call screen like a voice call. The page the
 user came from is shown again and the call keeps running in the ongoing
-notification (`888889`). Tap that notification to return to the call screen.
+notification (`888889`). For a live video call the screen also asks native code
+for the PiP window (`CallPipWindow.openIfLive`), so the previous page and the
+PiP window are visible together. Back on the main page does the same and then
+moves the app to the back.
+
+`PipVideoActivity` looks up the remote `VideoTrack` through
+`FlutterWebRTCPlugin.sharedSingleton.getRemoteTrack(trackId)` and renders it in
+a `SurfaceViewRenderer` that shares the plugin's EGL context. When the remote
+camera is off it shows the peer name on black. `CallPipHost` calls
+`CallPipWindow.sync` when the remote video changes.
+
+Tapping the PiP window starts `MainActivity` with `openCall`, which makes Dart
+open the call screen. The PiP window is closed when the call stops being live,
+when a call screen opens, and when the user dismisses it. While the window
+exists, `MainActivity` does not enter PiP by itself.
 
 ## Outside the app
 
@@ -32,12 +57,13 @@ to the task list with `moveTaskToBack(true)`.
 
 | File | Responsibility |
 | --- | --- |
-| `lib/calls/call_pip.dart` | Pure show/compact decisions and `CallPipBridge` method channel |
+| `lib/calls/call_pip.dart` | Pure show/compact/open decisions, `CallPipBridge` and `CallPipWindow` method channels |
 | `lib/calls/call_pip_host.dart` | System PiP video overlay and reopening the call screen |
-| `lib/call.dart` | Pops the call screen on Back, reports open screens, compact layout |
+| `lib/call.dart` | Pops the call screen on Back, opens the PiP window, reports open screens, compact layout |
 | `lib/calls/video_call_view.dart` | `compact` layout with only the remote video |
 | `lib/main.dart` | Mounts the host in `MaterialApp.builder`, handles `pipModeChanged` |
-| `MainActivity.kt` | `setPipEnabled`, `exitPip`, `onUserLeaveHint`, PiP mode callback |
+| `MainActivity.kt` | `showPipWindow`, `updatePipWindow`, `closePipWindow`, `setPipEnabled`, `exitPip`, `onUserLeaveHint`, PiP mode callback |
+| `PipVideoActivity.kt` | Native PiP window in its own task that renders the remote video |
 | `AndroidManifest.xml` | `supportsPictureInPicture` and the 108x192dp window layout |
 
 The host does not inspect the top route. `CallScreenNavigator.openScreensNotifier`
