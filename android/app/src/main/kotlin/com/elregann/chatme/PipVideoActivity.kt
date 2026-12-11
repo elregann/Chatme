@@ -49,7 +49,10 @@ class PipVideoActivity : Activity() {
             if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
                 return false
             }
+            // Main must stop auto entering PiP before the new task starts,
+            // otherwise Android 12 can shrink the main activity as well.
             requested = true
+            MainActivity.refreshPip()
             val intent = Intent(context, PipVideoActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
                 .putExtra(EXTRA_TRACK, trackId)
@@ -60,6 +63,7 @@ class PipVideoActivity : Activity() {
                 true
             } catch (_: Exception) {
                 requested = false
+                MainActivity.refreshPip()
                 false
             }
         }

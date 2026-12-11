@@ -49,6 +49,19 @@ void main() {
     expect(activity.contains('get(FlutterWebRTCPlugin::class.java)'), isTrue);
   });
 
+  test('main stops auto entering PiP before the PiP window starts', () {
+    final pip = File(
+      'android/app/src/main/kotlin/com/elregann/chatme/PipVideoActivity.kt',
+    ).readAsStringSync();
+
+    expect(
+      pip,
+      matches(RegExp(
+        r'requested = true\s*MainActivity\.refreshPip\(\)[\s\S]*?context\.startActivity\(',
+      )),
+    );
+  });
+
   test('the PiP video window lives in its own task', () {
     final start = manifest.indexOf('android:name=".PipVideoActivity"');
     expect(start, isNonNegative);

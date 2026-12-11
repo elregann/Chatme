@@ -14,6 +14,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.StatFs
 import android.provider.Settings
+import android.util.Log
 import android.util.Rational
 import com.cloudwebrtc.webrtc.FlutterWebRTCPlugin
 import io.flutter.embedding.android.FlutterActivity
@@ -114,6 +115,9 @@ class MainActivity: FlutterActivity() {
         newConfig: Configuration
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (isInPictureInPictureMode && PipVideoActivity.requested) {
+            Log.w("ChatmePip", "main entered PiP while the PiP window exists")
+        }
         flutterEngine?.dartExecutor?.binaryMessenger?.let {
             MethodChannel(it, TASK_CHANNEL)
                 .invokeMethod("pipModeChanged", isInPictureInPictureMode)
