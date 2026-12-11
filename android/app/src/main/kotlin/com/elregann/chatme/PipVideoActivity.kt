@@ -1,6 +1,7 @@
 package com.elregann.chatme
 
 import android.app.Activity
+import android.app.ActivityOptions
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
@@ -58,8 +59,9 @@ class PipVideoActivity : Activity() {
                 .putExtra(EXTRA_TRACK, trackId)
                 .putExtra(EXTRA_NAME, name)
                 .putExtra(EXTRA_CAMERA, cameraOn)
+            val noAnimation = ActivityOptions.makeCustomAnimation(context, 0, 0).toBundle()
             return try {
-                context.startActivity(intent)
+                context.startActivity(intent, noAnimation)
                 true
             } catch (_: Exception) {
                 requested = false
@@ -69,6 +71,7 @@ class PipVideoActivity : Activity() {
         }
     }
 
+    private lateinit var root: FrameLayout
     private lateinit var renderer: SurfaceViewRenderer
     private lateinit var label: TextView
     private var boundTrack: VideoTrack? = null
@@ -79,8 +82,7 @@ class PipVideoActivity : Activity() {
         super.onCreate(savedInstanceState)
         current = this
 
-        val root = FrameLayout(this)
-        root.setBackgroundColor(Color.BLACK)
+        root = FrameLayout(this)
 
         renderer = SurfaceViewRenderer(this)
         renderer.init(EglUtils.getRootEglBaseContext(), null)
@@ -140,6 +142,8 @@ class PipVideoActivity : Activity() {
         val showing = boundTrack != null
         renderer.visibility = if (showing) android.view.View.VISIBLE else android.view.View.INVISIBLE
         label.text = if (showing) "" else name
+        // Transparent keeps the page underneath visible instead of a dark screen.
+        root.setBackgroundColor(if (showing) Color.TRANSPARENT else Color.BLACK)
     }
 
     override fun onResume() {

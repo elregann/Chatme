@@ -29,7 +29,10 @@ the call, taken from `flutterEngine.plugins` in `MainActivity`. It does not use
 `FlutterWebRTCPlugin.sharedSingleton`, because a background engine can replace
 that instance with one that knows no peer connection. The track is rendered in
 a `SurfaceViewRenderer` that shares the plugin's EGL context. When the remote
-camera is off it shows the peer name on black. `CallPipHost` calls
+camera is off it shows the peer name on black. While a video is shown the window
+is translucent with a transparent background and opens without an activity
+animation, so there is no dark screen between the call screen and the PiP
+window. `CallPipHost` calls
 `CallPipWindow.sync` when the remote video changes.
 
 Tapping the PiP window starts `MainActivity` with `openCall`, which makes Dart

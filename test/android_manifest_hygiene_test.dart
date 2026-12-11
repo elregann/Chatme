@@ -72,5 +72,18 @@ void main() {
     expect(block, contains('android:launchMode="singleTask"'));
     expect(block, contains('android:excludeFromRecents="true"'));
     expect(block, contains('android:supportsPictureInPicture="true"'));
+    expect(
+      block,
+      contains('android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen"'),
+    );
+  });
+
+  test('the PiP window opens without an activity animation', () {
+    final pip = File(
+      'android/app/src/main/kotlin/com/elregann/chatme/PipVideoActivity.kt',
+    ).readAsStringSync();
+
+    expect(pip.contains('ActivityOptions.makeCustomAnimation(context, 0, 0)'), isTrue);
+    expect(pip.contains('context.startActivity(intent, noAnimation)'), isTrue);
   });
 }
