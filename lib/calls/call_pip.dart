@@ -34,6 +34,19 @@ bool shouldOpenCallPipWindow({
   );
 }
 
+/// The remote video track id the native window should render. The id seen by
+/// `onTrack` wins; the stream's own track list is only a fallback.
+String? pickCallPipTrackId({
+  required String? tracked,
+  required List<String> streamTrackIds,
+}) {
+  if (tracked != null && tracked.isNotEmpty) return tracked;
+  for (final id in streamTrackIds) {
+    if (id.isNotEmpty) return id;
+  }
+  return null;
+}
+
 /// What the native PiP window needs to draw the remote side of the call.
 Map<String, Object> callPipWindowPayload({
   required String? trackId,
@@ -122,13 +135,21 @@ class CallPipWindow {
   static const MethodChannel _channel = MethodChannel('com.chatme.app/task');
 
   static Map<String, Object> _payload(CallManager manager) {
-    final tracks = manager.remoteRenderer?.srcObject?.getVideoTracks();
-    final trackId = (tracks == null || tracks.isEmpty) ? null : tracks.first.id;
-    return callPipWindowPayload(
+    final tracks = manager.remoteRenderer?.srcObject?.getVideoTracks() ?? [];
+    final trackId = pickCallPipTrackId(
+      tracked: manager.remoteVideoTrackId,
+      streamTrackIds: [for (final t in tracks) t.id ?? ''],
+    );
+    final payload = callPipWindowPayload(
       trackId: trackId,
       name: manager.activePeerName ?? '',
       cameraOn: manager.isRemoteCameraOn,
     );
+    debugPrint(
+      '[CallPip] payload trackId=${payload['trackId']} '
+      'cameraOn=${payload['cameraOn']} streamTracks=${tracks.length}',
+    );
+    return payload;
   }
 
   static Future<void> _invoke(String method, [Object? arguments]) async {

@@ -253,6 +253,10 @@ class CallManager {
 
   rtc.MediaStream? _remoteFallbackStream;
 
+  /// Native id of the remote video track, taken straight from `onTrack`. The
+  /// Dart track list of a stream can be stale when audio arrived first.
+  String? remoteVideoTrackId;
+
   String? activePeerName;
   String? activePeerPubkey;
   Color? activePeerColor;
@@ -1048,6 +1052,7 @@ class CallManager {
           // Reassign even when stream.id matches (e.g. audio arrived first) so
           // the renderer binds the newly added video track.
           _remoteRenderer!.srcObject = stream;
+          remoteVideoTrackId = event.track.id;
           remoteVideoRevisionNotifier.value++;
           _logCallEvent('remote_video_attached');
         } else if (_remoteRenderer!.srcObject?.id != stream.id) {
@@ -1734,6 +1739,7 @@ class CallManager {
       try {
         _localRenderer?.srcObject = null;
         _remoteRenderer?.srcObject = null;
+        remoteVideoTrackId = null;
       } catch (e) {
         debugPrint('[Call] Renderer detach failed | $e');
       }

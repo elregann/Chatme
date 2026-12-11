@@ -159,6 +159,30 @@ void main() {
     });
   });
 
+  group('pickCallPipTrackId', () {
+    test('prefers the id seen by onTrack', () {
+      expect(
+        pickCallPipTrackId(tracked: 'a', streamTrackIds: ['b']),
+        'a',
+      );
+    });
+
+    test('falls back to the stream track list', () {
+      expect(
+        pickCallPipTrackId(tracked: null, streamTrackIds: ['', 'b']),
+        'b',
+      );
+      expect(
+        pickCallPipTrackId(tracked: '', streamTrackIds: ['b']),
+        'b',
+      );
+    });
+
+    test('is null when no id is known', () {
+      expect(pickCallPipTrackId(tracked: null, streamTrackIds: []), isNull);
+    });
+  });
+
   group('callPipWindowPayload', () {
     test('keeps the camera on only when a track id exists', () {
       expect(
