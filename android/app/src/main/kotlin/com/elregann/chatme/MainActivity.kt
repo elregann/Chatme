@@ -15,6 +15,7 @@ import android.os.PowerManager
 import android.os.StatFs
 import android.provider.Settings
 import android.util.Rational
+import com.cloudwebrtc.webrtc.FlutterWebRTCPlugin
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -199,6 +200,8 @@ class MainActivity: FlutterActivity() {
                     result.success(true)
                 }
                 "showPipWindow" -> {
+                    PipVideoActivity.plugin = flutterEngine.plugins
+                        .get(FlutterWebRTCPlugin::class.java) as? FlutterWebRTCPlugin
                     val args = call.arguments as? Map<*, *>
                     val shown = PipVideoActivity.show(
                         this,
@@ -210,6 +213,8 @@ class MainActivity: FlutterActivity() {
                     result.success(shown)
                 }
                 "updatePipWindow" -> {
+                    PipVideoActivity.plugin = flutterEngine.plugins
+                        .get(FlutterWebRTCPlugin::class.java) as? FlutterWebRTCPlugin
                     val args = call.arguments as? Map<*, *>
                     PipVideoActivity.current?.update(
                         args?.get("trackId") as? String ?: "",

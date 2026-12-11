@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.util.Rational
 import android.view.Gravity
 import android.view.ViewGroup
@@ -32,6 +33,10 @@ class PipVideoActivity : Activity() {
         private const val EXTRA_NAME = "name"
         private const val EXTRA_CAMERA = "cameraOn"
 
+        // The plugin of the engine that owns the call. A background engine
+        // can replace FlutterWebRTCPlugin.sharedSingleton with an instance
+        // that knows no peer connection.
+        @Volatile var plugin: FlutterWebRTCPlugin? = null
         @Volatile var current: PipVideoActivity? = null
         @Volatile var requested = false
 
@@ -121,11 +126,21 @@ class PipVideoActivity : Activity() {
         boundTrack = null
 
         if (cameraOn && trackId.isNotEmpty()) {
-            val track = FlutterWebRTCPlugin.sharedSingleton?.getRemoteTrack(trackId)
+            val owner = plugin
+            val shared = FlutterWebRTCPlugin.sharedSingleton
+            val track = (owner ?: shared)?.getRemoteTrack(trackId)
+            Log.d(
+                "PipVideo",
+                "update trackId=$trackId owner=${owner != null} " +
+                    "sameAsShared=${owner === shared} " +
+                    "track=${track?.javaClass?.simpleName} kind=${track?.kind()}"
+            )
             if (track is VideoTrack) {
                 track.addSink(renderer)
                 boundTrack = track
             }
+        } else {
+            Log.d("PipVideo", "update skipped trackId=$trackId cameraOn=$cameraOn")
         }
 
         val showing = boundTrack != null
@@ -187,6 +202,7 @@ class PipVideoActivity : Activity() {
         boundTrack = null
         renderer.release()
         if (current === this) current = null
+        plugin = null
         requested = false
         MainActivity.refreshPip()
         super.onDestroy()

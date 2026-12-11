@@ -37,6 +37,18 @@ void main() {
     expect(layout, contains('android:minHeight="192dp"'));
   });
 
+  test('the PiP window reads tracks from the plugin of the call engine', () {
+    final activity = File(
+      'android/app/src/main/kotlin/com/elregann/chatme/MainActivity.kt',
+    ).readAsStringSync();
+
+    expect(
+      'PipVideoActivity.plugin = flutterEngine.plugins'.allMatches(activity).length,
+      2,
+    );
+    expect(activity.contains('get(FlutterWebRTCPlugin::class.java)'), isTrue);
+  });
+
   test('the PiP video window lives in its own task', () {
     final start = manifest.indexOf('android:name=".PipVideoActivity"');
     expect(start, isNonNegative);
