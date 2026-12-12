@@ -1660,7 +1660,13 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
         titleSpacing: 0,
         actions: [
           IconButton(
-            icon: const Icon(Icons.videocam_outlined, color: headerTextColor),
+            icon: Transform.scale(
+              scale: 30 / 24,
+              child: const Icon(
+                Icons.videocam_outlined,
+                color: headerTextColor,
+              ),
+            ),
             onPressed: () {
               final String pubkey = widget.contact.pubkey;
               final int colorValue =
@@ -1704,6 +1710,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
               });
             },
           ),
+          const SizedBox(width: 8),
         ],
       ),
       body: LayoutBuilder(
