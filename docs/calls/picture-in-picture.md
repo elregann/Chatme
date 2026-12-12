@@ -55,6 +55,11 @@ live and no call screen is open, `CallPipHost` reopens the call screen
 automatically, so the user lands back on the video call instead of the page
 that happened to be underneath.
 
+When the native PiP window is expanded, it turns dark at once so the system
+expand animation, which differs per device, never shows half finished. After
+50 ms the call screen opens without a route animation and its controls fade in
+over 450 ms.
+
 Automatic entry is enabled only while the call is live. When the call stops
 being live, automatic entry is disabled and an active PiP window is sent back
 to the task list with `moveTaskToBack(true)`.

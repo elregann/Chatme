@@ -175,11 +175,25 @@ class PipVideoActivity : Activity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         if (isInPictureInPictureMode || !enterRequested) return
         // Expanding keeps the activity alive, dismissing stops it right away.
-        // Android calls this after the expand animation completes; the short
-        // delay only avoids racing the window transition before the handoff.
+        // Cover the window at once so the system expand animation, which differs
+        // per device, ends on a dark screen before the short handoff delay.
+        coverForExpand()
         Handler(Looper.getMainLooper()).postDelayed({
             if (!stopped && !isFinishing) expand()
-        }, 120)
+        }, 50)
+    }
+
+    private fun coverColor(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            getColor(android.R.color.system_neutral1_900)
+        } else {
+            Color.parseColor("#1C1C1E")
+        }
+
+    private fun coverForExpand() {
+        renderer.visibility = android.view.View.INVISIBLE
+        label.text = ""
+        root.setBackgroundColor(coverColor())
     }
 
     private fun expand() {
