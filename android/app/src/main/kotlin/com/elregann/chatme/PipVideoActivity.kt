@@ -175,16 +175,22 @@ class PipVideoActivity : Activity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         if (isInPictureInPictureMode || !enterRequested) return
         // Expanding keeps the activity alive, dismissing stops it right away.
+        // Android calls this after the expand animation completes; the short
+        // delay only avoids racing the window transition before the handoff.
         Handler(Looper.getMainLooper()).postDelayed({
             if (!stopped && !isFinishing) expand()
-        }, 300)
+        }, 120)
     }
 
     private fun expand() {
+        // No window animation: the video is already full screen in this task and
+        // the Flutter side reveals the call controls without a route transition.
+        val noAnimation = ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()
         startActivity(
             Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .putExtra("openCall", true)
+                .putExtra("openCall", true),
+            noAnimation
         )
         finishAndRemoveTask()
     }

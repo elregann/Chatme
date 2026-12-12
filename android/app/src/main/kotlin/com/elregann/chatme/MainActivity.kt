@@ -134,8 +134,9 @@ class MainActivity: FlutterActivity() {
                 intent?.getIntExtra("notificationId", -1) == 888889) ||
                 intent?.getBooleanExtra("openCall", false) == true
         if (tappedOngoing && callActive) {
+            val fromPipExpand = intent?.getBooleanExtra("openCall", false) == true
             flutterEngine?.dartExecutor?.binaryMessenger?.let {
-                MethodChannel(it, TASK_CHANNEL).invokeMethod("openActiveCall", null)
+                MethodChannel(it, TASK_CHANNEL).invokeMethod("openActiveCall", fromPipExpand)
             }
         }
     }
@@ -145,7 +146,9 @@ class MainActivity: FlutterActivity() {
         if (intent.getBooleanExtra("openCall", false) && callActive) {
             intent.removeExtra("openCall")
             flutterEngine?.dartExecutor?.binaryMessenger?.let {
-                MethodChannel(it, TASK_CHANNEL).invokeMethod("openActiveCall", null)
+                // This extra is only set by PipVideoActivity.expand(), so Dart can
+                // open the call screen without a route transition and fade controls in.
+                MethodChannel(it, TASK_CHANNEL).invokeMethod("openActiveCall", true)
             }
         }
         // singleTop: a shortcut tapped while the activity is alive arrives here.

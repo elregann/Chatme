@@ -24,6 +24,7 @@ void main() {
     bool isSpeakerOn = true,
     bool callEnded = false,
     bool compact = false,
+    bool animateEntry = false,
     String? errorMessage,
   }) {
     return MaterialApp(
@@ -40,6 +41,7 @@ void main() {
           errorMessage: errorMessage,
           callEnded: callEnded,
           compact: compact,
+          animateEntry: animateEntry,
           isMuted: isMuted,
           isSpeakerOn: isSpeakerOn,
           isCameraOn: isCameraOn,
@@ -301,6 +303,58 @@ void main() {
     expect(find.byKey(VideoCallView.cameraOffTileKey), findsOneWidget);
     expect(find.byKey(VideoCallView.pipKey), findsNothing);
     expect(find.byKey(VideoCallControlBar.capsuleKey), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('entry animation fades chrome in without hiding the video',
+      (tester) async {
+    await tester.pumpWidget(
+      host(
+        callState: CallState.active,
+        isAcceptedByMe: true,
+        animateEntry: true,
+      ),
+    );
+    // First frame: video is there, chrome starts faded out.
+    final chromeFinder = find
+        .ancestor(
+          of: find.byKey(VideoCallControlBar.capsuleKey),
+          matching: find.byType(IgnorePointer),
+        )
+        .first;
+    IgnorePointer chrome() => tester.widget<IgnorePointer>(chromeFinder);
+    final opacityFinder = find
+        .ancestor(
+          of: find.byKey(VideoCallControlBar.capsuleKey),
+          matching: find.byType(AnimatedOpacity),
+        )
+        .first;
+    AnimatedOpacity opacity() => tester.widget<AnimatedOpacity>(opacityFinder);
+
+    expect(find.byKey(VideoCallView.viewKey), findsOneWidget);
+    expect(opacity().opacity, 0);
+    // Controls are not tappable while invisible.
+    expect(chrome().ignoring, isTrue);
+
+    // The self-view is part of the call UI, so it fades in with the chrome.
+    final pipOpacityFinder = find
+        .ancestor(
+          of: find.byKey(VideoCallView.pipKey),
+          matching: find.byType(AnimatedOpacity),
+        )
+        .first;
+    AnimatedOpacity pipOpacity() =>
+        tester.widget<AnimatedOpacity>(pipOpacityFinder);
+    expect(pipOpacity().opacity, 0);
+
+    // Kick the post-frame fade-in, then confirm it ends fully visible.
+    await tester.pump(); // runs post-frame callback -> setState(opacity=1)
+    await tester.pump(); // builds the frame that starts the animation
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(opacity().opacity, 1);
+    expect(chrome().ignoring, isFalse);
+    expect(pipOpacity().opacity, 1);
 
     await tester.pumpWidget(const SizedBox());
   });

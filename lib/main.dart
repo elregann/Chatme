@@ -229,7 +229,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
       IsolateNameServer.registerPortWithName(_notificationPort!.sendPort, 'chatme_notification_port');
       const MethodChannel('com.chatme.app/task').setMethodCallHandler((call) async {
         if (call.method == 'openActiveCall') {
-          _openActiveCallScreen();
+          _openActiveCallScreen(fromPipExpand: call.arguments == true);
         } else if (call.method == 'pipModeChanged') {
           CallPipBridge.onNativePipModeChanged(call.arguments == true);
         }
@@ -945,26 +945,44 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
     await manager.stopCall(sendHangupSignal: false, byUser: true);
   }
 
-  void _openActiveCallScreen() {
+  void _openActiveCallScreen({bool fromPipExpand = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ctx = navigatorKey.currentContext;
       final manager = CallManager.instance;
       if (ctx == null || manager.callState == CallState.idle) return;
       if (CallScreenNavigator.openScreensNotifier.value > 0) return;
-      Navigator.of(ctx).push(
-        MaterialPageRoute(
-          fullscreenDialog: true,
-          builder: (context) => CallScreen(
-            peerName: manager.activePeerName ?? 'Unknown',
-            peerPubkey: manager.activePeerPubkey ?? '',
-            isIncoming: false,
-            relay: _relayManager,
-            peerColor: manager.activePeerColor ?? Colors.blue,
-            mediaType: manager.mediaType,
-            onClose: () {},
-          ),
-        ),
-      );
+      final route = fromPipExpand
+          ? PageRouteBuilder<void>(
+              // No route animation: the video is already full screen in the
+              // native PiP window, so we reveal the call screen in place and let
+              // CallScreen fade its controls in.
+              transitionDuration: Duration.zero,
+              reverseTransitionDuration: Duration.zero,
+              pageBuilder: (context, animation, secondaryAnimation) =>
+                  CallScreen(
+                peerName: manager.activePeerName ?? 'Unknown',
+                peerPubkey: manager.activePeerPubkey ?? '',
+                isIncoming: false,
+                relay: _relayManager,
+                peerColor: manager.activePeerColor ?? Colors.blue,
+                mediaType: manager.mediaType,
+                animateEntry: true,
+                onClose: () {},
+              ),
+            )
+          : MaterialPageRoute<void>(
+              fullscreenDialog: true,
+              builder: (context) => CallScreen(
+                peerName: manager.activePeerName ?? 'Unknown',
+                peerPubkey: manager.activePeerPubkey ?? '',
+                isIncoming: false,
+                relay: _relayManager,
+                peerColor: manager.activePeerColor ?? Colors.blue,
+                mediaType: manager.mediaType,
+                onClose: () {},
+              ),
+            );
+      Navigator.of(ctx).push(route);
     });
   }
 

@@ -38,6 +38,10 @@ class VideoCallView extends StatefulWidget {
   final bool callEnded;
   /// Shows only the remote video, for Android's small system PiP window.
   final bool compact;
+  /// Fades the call controls in on the first frame. Used when returning from
+  /// the native PiP window so the handoff feels continuous, not like a page
+  /// swap. The video itself is never hidden.
+  final bool animateEntry;
   final bool isMuted;
   final bool isSpeakerOn;
   final bool isCameraOn;
@@ -66,6 +70,7 @@ class VideoCallView extends StatefulWidget {
     required this.errorMessage,
     required this.callEnded,
     this.compact = false,
+    this.animateEntry = false,
     required this.isMuted,
     required this.isSpeakerOn,
     required this.isCameraOn,
@@ -87,7 +92,11 @@ class VideoCallView extends StatefulWidget {
 }
 
 class _VideoCallViewState extends State<VideoCallView> {
+  static const Duration _entryFadeDuration = Duration(milliseconds: 220);
+
   bool _chromeVisible = true;
+  // Entry chrome starts hidden so it can fade in; the video is always shown.
+  double _chromeOpacity = 1;
   bool _swapped = false;
   PipCorner _pipCorner = PipCorner.topRight;
   Offset? _pipDragOrigin;
@@ -109,6 +118,16 @@ class _VideoCallViewState extends State<VideoCallView> {
     _durationTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && widget.callState == CallState.active) setState(() {});
     });
+    if (widget.animateEntry && !widget.compact) {
+      // Video is already on screen (native PiP expand). Keep controls invisible
+      // for the first frame, then fade them in so the handoff reads as one
+      // continuous moment, not a page swap.
+      _chromeOpacity = 0;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() => _chromeOpacity = 1);
+      });
+    }
     if (_answered) _scheduleHide();
   }
 
@@ -265,15 +284,22 @@ class _VideoCallViewState extends State<VideoCallView> {
                   curve: Curves.easeOutCubic,
                   left: pipOrigin.dx,
                   top: pipOrigin.dy,
-                  child: GestureDetector(
-                    key: VideoCallView.pipKey,
-                    onTap: _swapViews,
-                    onPanStart: (_) => _pipDragStart(pipBounds),
-                    onPanUpdate: (details) =>
-                        _pipDragUpdate(details.delta, pipBounds),
-                    onPanEnd: (_) => _pipDragEnd(pipBounds),
-                    onPanCancel: () => _pipDragEnd(pipBounds),
-                    child: _buildPip(pipSize),
+                  child: IgnorePointer(
+                    ignoring: _chromeOpacity == 0,
+                    child: AnimatedOpacity(
+                      opacity: _chromeOpacity,
+                      duration: _entryFadeDuration,
+                      child: GestureDetector(
+                        key: VideoCallView.pipKey,
+                        onTap: _swapViews,
+                        onPanStart: (_) => _pipDragStart(pipBounds),
+                        onPanUpdate: (details) =>
+                            _pipDragUpdate(details.delta, pipBounds),
+                        onPanEnd: (_) => _pipDragEnd(pipBounds),
+                        onPanCancel: () => _pipDragEnd(pipBounds),
+                        child: _buildPip(pipSize),
+                      ),
+                    ),
                   ),
                 ),
               _buildTopChrome(),
@@ -449,10 +475,10 @@ class _VideoCallViewState extends State<VideoCallView> {
       left: 0,
       right: 0,
       child: IgnorePointer(
-        ignoring: _inCallChromeHidden,
+        ignoring: _inCallChromeHidden || _chromeOpacity == 0,
         child: AnimatedOpacity(
-          opacity: _inCallChromeHidden ? 0 : 1,
-          duration: const Duration(milliseconds: 220),
+          opacity: _inCallChromeHidden ? 0 : _chromeOpacity,
+          duration: _entryFadeDuration,
           child: Container(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -531,10 +557,10 @@ class _VideoCallViewState extends State<VideoCallView> {
       right: 0,
       bottom: 0,
       child: IgnorePointer(
-        ignoring: _inCallChromeHidden,
+        ignoring: _inCallChromeHidden || _chromeOpacity == 0,
         child: AnimatedOpacity(
-          opacity: _inCallChromeHidden ? 0 : 1,
-          duration: const Duration(milliseconds: 220),
+          opacity: _inCallChromeHidden ? 0 : _chromeOpacity,
+          duration: _entryFadeDuration,
           child: Container(
             padding: EdgeInsets.only(
               top: 40,

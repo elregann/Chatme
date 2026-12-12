@@ -26,6 +26,9 @@ class CallScreen extends StatefulWidget {
   final String? remoteSdp;
   final bool autoAccept;
   final CallMediaType mediaType;
+  /// Fades the video-call chrome in on first frame (used when returning from
+  /// the native PiP window so the handoff feels continuous).
+  final bool animateEntry;
   final VoidCallback onClose;
 
   const CallScreen({
@@ -38,6 +41,7 @@ class CallScreen extends StatefulWidget {
     this.remoteSdp,
     this.autoAccept = false,
     this.mediaType = CallMediaType.voice,
+    this.animateEntry = false,
     required this.onClose,
   }) : assert(
             peerPubkey != '',
@@ -736,6 +740,7 @@ class _CallScreenState extends State<CallScreen> {
       onMute: _toggleMute,
       onSpeaker: _toggleSpeaker,
       onSwitchCamera: _switchCamera,
+      animateEntry: widget.animateEntry,
       compact: useCallPipLayout(
         inPictureInPicture: CallPipBridge.inPictureInPicture.value,
         callEnded: _callEnded,

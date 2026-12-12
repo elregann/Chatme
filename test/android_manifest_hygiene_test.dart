@@ -86,4 +86,32 @@ void main() {
     expect(pip.contains('ActivityOptions.makeCustomAnimation(context, 0, 0)'), isTrue);
     expect(pip.contains('context.startActivity(intent, noAnimation)'), isTrue);
   });
+
+  test('expanding the PiP window opens the call screen without a window animation', () {
+    final pip = File(
+      'android/app/src/main/kotlin/com/elregann/chatme/PipVideoActivity.kt',
+    ).readAsStringSync();
+
+    // The expand handoff must not animate the task switch; the video is already
+    // full screen and the Flutter side fades the controls in.
+    expect(pip, contains('private fun expand()'));
+    expect(pip, contains('ActivityOptions.makeCustomAnimation(this, 0, 0)'));
+    expect(pip, contains('startActivity('));
+    expect(pip, contains('putExtra("openCall", true)'));
+    expect(pip, contains('finishAndRemoveTask()'));
+    // Keep the Android 12 guard order: requested + refreshPip() happen before
+    // the PiP activity is started (covered by the other test), and the expand
+    // still goes through the delayed pip-mode change handler.
+    expect(pip, contains('postDelayed('));
+  });
+
+  test('opening the call from a PiP expand is marked for the Flutter side', () {
+    final activity = File(
+      'android/app/src/main/kotlin/com/elregann/chatme/MainActivity.kt',
+    ).readAsStringSync();
+
+    // A PiP expand carries a flag so Dart can skip the route animation and
+    // fade the controls in; a normal ongoing-call open stays unflagged.
+    expect(activity, contains('invokeMethod("openActiveCall", true)'));
+  });
 }
