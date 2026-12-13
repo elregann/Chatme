@@ -2,6 +2,8 @@ package com.elregann.chatme
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.app.PictureInPictureParams
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
@@ -12,6 +14,9 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.StatFs
 import android.provider.Settings
+import android.util.Log
+import android.util.Rational
+import com.cloudwebrtc.webrtc.FlutterWebRTCPlugin
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -35,7 +40,12 @@ class MainActivity: FlutterActivity() {
         private const val EXTRA_SHORTCUT_PUBKEY = "pubkey"
         private var retainedEngine: FlutterEngine? = null
         private var attachedActivity: MainActivity? = null
+
+        fun refreshPip() {
+            attachedActivity?.applyPipParams()
+        }
         @Volatile private var callActive = false
+        @Volatile private var pipEnabled = false
 
         // One worker for the whole process: a file is sealed chunk by chunk, in
         // order, and the platform thread stays free while it happens.
@@ -62,23 +72,85 @@ class MainActivity: FlutterActivity() {
         }, 1500)
     }
 
+    // Portrait 9:16, the old 192x108 landscape window rotated.
+    private fun pipParams(): PictureInPictureParams? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(9, 16))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(pipAllowed())
+        }
+        return builder.build()
+    }
+
+    private fun applyPipParams() {
+        val params = pipParams() ?: return
+        try {
+            setPictureInPictureParams(params)
+        } catch (_: Exception) {
+        }
+    }
+
+    // The separate PiP window owns the call video while it exists.
+    private fun pipAllowed(): Boolean = pipEnabled && !PipVideoActivity.requested
+
+    private fun enterPipIfEnabled(): Boolean {
+        if (!pipAllowed() || isInPictureInPictureMode) return false
+        val params = pipParams() ?: return false
+        return try {
+            enterPictureInPictureMode(params)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Android 12+ enters by itself through setAutoEnterEnabled.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) enterPipIfEnabled()
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (isInPictureInPictureMode && PipVideoActivity.requested) {
+            Log.w("ChatmePip", "main entered PiP while the PiP window exists")
+        }
+        flutterEngine?.dartExecutor?.binaryMessenger?.let {
+            MethodChannel(it, TASK_CHANNEL)
+                .invokeMethod("pipModeChanged", isInPictureInPictureMode)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Read the shortcut before super: the retained engine can resume and ask
         // for it right away. A recreation (rotation, process restore) keeps the
         // saved state, so an old tap is not replayed.
         if (savedInstanceState == null) captureShortcutIntent(intent)
         super.onCreate(savedInstanceState)
-        val tappedOngoing = intent?.action == "SELECT_NOTIFICATION" &&
-                intent?.getIntExtra("notificationId", -1) == 888889
+        val tappedOngoing = (intent?.action == "SELECT_NOTIFICATION" &&
+                intent?.getIntExtra("notificationId", -1) == 888889) ||
+                intent?.getBooleanExtra("openCall", false) == true
         if (tappedOngoing && callActive) {
+            val fromPipExpand = intent?.getBooleanExtra("openCall", false) == true
             flutterEngine?.dartExecutor?.binaryMessenger?.let {
-                MethodChannel(it, TASK_CHANNEL).invokeMethod("openActiveCall", null)
+                MethodChannel(it, TASK_CHANNEL).invokeMethod("openActiveCall", fromPipExpand)
             }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.getBooleanExtra("openCall", false) && callActive) {
+            intent.removeExtra("openCall")
+            flutterEngine?.dartExecutor?.binaryMessenger?.let {
+                // This extra is only set by PipVideoActivity.expand(), so Dart can
+                // open the call screen without a route transition and fade controls in.
+                MethodChannel(it, TASK_CHANNEL).invokeMethod("openActiveCall", true)
+            }
+        }
         // singleTop: a shortcut tapped while the activity is alive arrives here.
         // Dart looks for it on the next resume.
         captureShortcutIntent(intent)
@@ -132,6 +204,47 @@ class MainActivity: FlutterActivity() {
             when (call.method) {
                 "moveToBack" -> {
                     moveTaskToBack(true)
+                    result.success(true)
+                }
+                "showPipWindow" -> {
+                    PipVideoActivity.plugin = flutterEngine.plugins
+                        .get(FlutterWebRTCPlugin::class.java) as? FlutterWebRTCPlugin
+                    val args = call.arguments as? Map<*, *>
+                    val shown = PipVideoActivity.show(
+                        this,
+                        args?.get("trackId") as? String ?: "",
+                        args?.get("name") as? String ?: "",
+                        args?.get("cameraOn") as? Boolean ?: false
+                    )
+                    applyPipParams()
+                    result.success(shown)
+                }
+                "updatePipWindow" -> {
+                    PipVideoActivity.plugin = flutterEngine.plugins
+                        .get(FlutterWebRTCPlugin::class.java) as? FlutterWebRTCPlugin
+                    val args = call.arguments as? Map<*, *>
+                    PipVideoActivity.current?.update(
+                        args?.get("trackId") as? String ?: "",
+                        args?.get("name") as? String ?: "",
+                        args?.get("cameraOn") as? Boolean ?: false
+                    )
+                    result.success(true)
+                }
+                "closePipWindow" -> {
+                    PipVideoActivity.current?.finishAndRemoveTask()
+                    result.success(true)
+                }
+                "setPipEnabled" -> {
+                    pipEnabled = (call.arguments as? Boolean) ?: false
+                    applyPipParams()
+                    result.success(true)
+                }
+                "exitPip" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                        isInPictureInPictureMode
+                    ) {
+                        moveTaskToBack(true)
+                    }
                     result.success(true)
                 }
                 "setCallActive" -> {

@@ -8,6 +8,10 @@
 	<string>Chatme needs access to your recent photos and videos so you can attach them to a chat.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Chatme saves photos you choose to your gallery.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Chatme uses the camera for video calls.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Chatme uses the microphone for voice and video calls.</string>
 	<key>CFBundleDisplayName</key>
 	<string>Chatme</string>
 	<key>CFBundleExecutable</key>

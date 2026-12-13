@@ -8,6 +8,8 @@ import 'models/contact.dart';
 import 'relay_manager.dart';
 import 'call_overlay.dart';
 import 'call_manager.dart';
+import 'calls/call_call_icon.dart';
+import 'calls/call_media_type.dart';
 import 'core/theme/chatme_colors.dart';
 import 'core/utils/ui_utils.dart';
 import 'core/utils/time_utils.dart';
@@ -200,17 +202,20 @@ class _CallsScreenState extends State<CallsScreen> {
         ? contact.displayName
         : KeyUtils.formatDisplayName(log.peerPubkey);
 
-    IconData directionIcon;
-    Color iconColor;
+    final String direction = log.isMissed
+        ? 'missed'
+        : (log.isIncoming ? 'incoming' : 'outgoing');
+    final IconData directionIcon = callIconFor(
+      direction: direction,
+      mediaType: CallMediaType.fromWire(log.mediaType),
+    );
+    final Color iconColor;
 
     if (log.isMissed) {
-      directionIcon = Icons.call_missed;
       iconColor = ChatmeColors.statusDanger;
     } else if (log.isIncoming) {
-      directionIcon = Icons.call_received;
       iconColor = ChatmeColors.statusPositive;
     } else {
-      directionIcon = Icons.call_made;
       iconColor = ChatmeColors.accentStrong;
     }
 

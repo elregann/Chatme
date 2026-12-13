@@ -6,6 +6,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:proximity_sensor/proximity_sensor.dart';
 import 'call_manager.dart';
+import 'calls/call_media_type.dart';
+import 'calls/call_pip.dart';
+import 'calls/call_signal_media.dart';
+import 'calls/video_call_view.dart';
 import 'core/theme/chatme_colors.dart';
 import 'core/utils/call_status_text.dart';
 import 'core/utils/duration_utils.dart';
@@ -21,6 +25,10 @@ class CallScreen extends StatefulWidget {
   final Color peerColor;
   final String? remoteSdp;
   final bool autoAccept;
+  final CallMediaType mediaType;
+  /// Fades the video-call chrome in on first frame (used when returning from
+  /// the native PiP window so the handoff feels continuous).
+  final bool animateEntry;
   final VoidCallback onClose;
 
   const CallScreen({
@@ -32,11 +40,14 @@ class CallScreen extends StatefulWidget {
     required this.peerColor,
     this.remoteSdp,
     this.autoAccept = false,
+    this.mediaType = CallMediaType.voice,
+    this.animateEntry = false,
     required this.onClose,
-  })  : assert(peerPubkey != '',
-  'CallScreen: peerPubkey must not be empty. '
-      'Use CallScreenNavigator.showCallScreen or '
-      'CallManager.startCallFlow.');
+  }) : assert(
+            peerPubkey != '',
+            'CallScreen: peerPubkey must not be empty. '
+            'Use CallScreenNavigator.showCallScreen or '
+            'CallManager.startCallFlow.');
 
   @override
   State<CallScreen> createState() => _CallScreenState();
@@ -69,10 +80,14 @@ class _CallScreenState extends State<CallScreen> {
 
   bool _systemUiChanged = false;
 
+  bool get _isVideoSession =>
+      widget.mediaType.isVideo || _callManager.isVideoCall;
+
   @override
   void initState() {
     super.initState();
-    CallScreenNavigator.openScreens++;
+    CallScreenNavigator.openScreensNotifier.value++;
+    CallPipBridge.inPictureInPicture.addListener(_onPipModeChanged);
     _callEnded = trackCallEnded(
       ended: false,
       state: _callManager.callState,
@@ -85,7 +100,15 @@ class _CallScreenState extends State<CallScreen> {
       'hasRemoteSdp': widget.remoteSdp != null && widget.remoteSdp!.isNotEmpty
     });
 
-    _initProximitySensor();
+    // Proximity blanking is a voice-call behaviour. A video call must keep the
+    // screen on, otherwise putting the phone to your ear hides the video.
+    if (!widget.mediaType.isVideo) {
+      _initProximitySensor();
+    } else {
+      _callManager.remoteCameraOnNotifier.addListener(_onRemoteCameraChanged);
+      _callManager.remoteVideoRevisionNotifier
+          .addListener(_onRemoteCameraChanged);
+    }
 
     if (_callManager.callState != CallState.idle) {
       debugPrint("Screen reopened: Skipping new call initialization.");
@@ -102,7 +125,9 @@ class _CallScreenState extends State<CallScreen> {
         });
       } else {
         _callManager.currentCallDirection = CallType.incoming;
-        _callManager.setSessionInfo(widget.peerName, widget.peerPubkey, widget.peerColor);
+        _callManager.setSessionInfo(
+            widget.peerName, widget.peerPubkey, widget.peerColor);
+        _callManager.setSessionMediaType(widget.mediaType);
         _startMissedCallTimeout();
         _callManager.incomingScreenAccept = _acceptIncomingCall;
         _callManager.incomingScreenDecline = _endCall;
@@ -125,7 +150,8 @@ class _CallScreenState extends State<CallScreen> {
   void dispose() {
     _cancelAllTimers();
     _cleanupResources();
-    CallScreenNavigator.openScreens--;
+    CallPipBridge.inPictureInPicture.removeListener(_onPipModeChanged);
+    CallScreenNavigator.openScreensNotifier.value--;
     super.dispose();
   }
 
@@ -168,12 +194,14 @@ class _CallScreenState extends State<CallScreen> {
     _cancelTimer(_errorAutoCloseTimer);
     _errorAutoCloseTimer = Timer(
         const Duration(seconds: CallConstants.connectionTimeoutSeconds + 10),
-        _handleMissedCallTimeout
-    );
+        _handleMissedCallTimeout);
   }
 
   void _handleMissedCallTimeout() {
-    if (mounted && !_isAcceptedByMe && _callManager.callState != CallState.active && !_hasError) {
+    if (mounted &&
+        !_isAcceptedByMe &&
+        _callManager.callState != CallState.active &&
+        !_hasError) {
       _logCallEvent('missed_call_timeout');
       setState(() {
         _hasError = true;
@@ -186,14 +214,12 @@ class _CallScreenState extends State<CallScreen> {
 
   void _scheduleAutoClose() {
     _cancelTimer(_errorAutoCloseTimer);
-    _errorAutoCloseTimer = Timer(
-        const Duration(seconds: CallConstants.errorAutoCloseSeconds),
-            () {
-          if (mounted && _hasError) {
-            _endCall(isTimeout: true);
-          }
-        }
-    );
+    _errorAutoCloseTimer =
+        Timer(const Duration(seconds: CallConstants.errorAutoCloseSeconds), () {
+      if (mounted && _hasError) {
+        _endCall(isTimeout: true);
+      }
+    });
   }
 
   void _startAfterTransition(VoidCallback action) {
@@ -243,7 +269,10 @@ class _CallScreenState extends State<CallScreen> {
       return;
     }
 
-    if (_isInitializing || _callManager.callState != CallState.idle || _isEndingCall || _hasError) {
+    if (_isInitializing ||
+        _callManager.callState != CallState.idle ||
+        _isEndingCall ||
+        _hasError) {
       _logCallEvent('call_start_skipped', {
         'initializing': _isInitializing,
         'callState': _callManager.callState.toString(),
@@ -261,6 +290,7 @@ class _CallScreenState extends State<CallScreen> {
       widget.peerPubkey,
       widget.peerColor,
     );
+    _callManager.setSessionMediaType(widget.mediaType);
 
     setState(() {
       _isInitializing = true;
@@ -286,7 +316,10 @@ class _CallScreenState extends State<CallScreen> {
   }
 
   Future<void> _acceptIncomingCall() async {
-    if (_isAcceptedByMe || _isInitializing || _callManager.callState != CallState.idle || _isEndingCall) {
+    if (_isAcceptedByMe ||
+        _isInitializing ||
+        _callManager.callState != CallState.idle ||
+        _isEndingCall) {
       return;
     }
 
@@ -302,12 +335,21 @@ class _CallScreenState extends State<CallScreen> {
     try {
       // Capture the SDP if it already exists
       String? sdp = widget.remoteSdp ?? _callManager.pendingIncoming?.remoteSdp;
+      CallMediaType resolvedMediaType =
+          _callManager.pendingIncoming?.mediaType ?? widget.mediaType;
+      bool remoteCameraOn =
+          _callManager.pendingIncoming?.remoteCameraOn ?? true;
 
       // If SDP is not ready (cold start), wait for the relay to populate it
       int retries = 0;
       while ((sdp == null || sdp.isEmpty) && retries < 150 && mounted) {
         await Future.delayed(const Duration(milliseconds: 100));
-        sdp = _callManager.pendingIncoming?.remoteSdp;
+        final pending = _callManager.pendingIncoming;
+        sdp = pending?.remoteSdp;
+        if (pending != null) {
+          resolvedMediaType = pending.mediaType;
+          remoteCameraOn = pending.remoteCameraOn;
+        }
         retries++;
       }
 
@@ -318,11 +360,25 @@ class _CallScreenState extends State<CallScreen> {
         throw Exception('Remote SDP not received in time');
       }
 
+      if (resolvedMediaType.isVideo && !widget.mediaType.isVideo) {
+        _proximitySubscription?.cancel();
+        _proximitySubscription = null;
+        _isNearProximity = false;
+        _callManager.remoteCameraOnNotifier.removeListener(_onRemoteCameraChanged);
+        _callManager.remoteCameraOnNotifier.addListener(_onRemoteCameraChanged);
+        _callManager.remoteVideoRevisionNotifier
+            .removeListener(_onRemoteCameraChanged);
+        _callManager.remoteVideoRevisionNotifier
+            .addListener(_onRemoteCameraChanged);
+      }
+
       await _callManager.handleOffer(
         sdp,
         widget.peerPubkey,
         widget.relay,
         _onCallConnected,
+        mediaType: resolvedMediaType,
+        remoteCameraOn: remoteCameraOn,
       );
 
       _logCallEvent('call_accepted_manually');
@@ -352,11 +408,14 @@ class _CallScreenState extends State<CallScreen> {
     }
 
     try {
-      if (!isTimeout && widget.relay != null) {
-        widget.relay.sendCallSignal(
-          widget.peerPubkey,
-          {'type': CallConstants.signalHangup},
-        );
+      final hangup = userEndCallSignal(
+        widget.mediaType,
+        isTimeout: isTimeout,
+      );
+      if (hangup != null && widget.relay != null) {
+        // Carry the media type so a caller who gives up while the callee is
+        // locked or offline still produces a "Missed Video Call" push.
+        widget.relay.sendCallSignal(widget.peerPubkey, hangup);
       }
 
       _cancelAllTimers();
@@ -423,6 +482,15 @@ class _CallScreenState extends State<CallScreen> {
     SystemNavigator.pop();
   }
 
+  void _openPipWindowIfLive() {
+    if (_isEndingCall || _closing) return;
+    unawaited(CallPipWindow.openIfLive(
+      _callManager,
+      callEnded: _callEnded,
+      hasError: _hasError,
+    ));
+  }
+
   void _minimize() {
     if (ModalRoute.of(context)?.isFirst == true) {
       if (!_isAcceptedByMe) {
@@ -431,6 +499,8 @@ class _CallScreenState extends State<CallScreen> {
       }
       CallManager.instance.launchCallerPubkey = null;
       CallManager.instance.launchAutoAccept = false;
+      CallManager.instance.launchMediaType = CallMediaType.voice;
+      _openPipWindowIfLive();
       Navigator.of(context).pushReplacementNamed('/');
     } else {
       Navigator.of(context).pop();
@@ -504,8 +574,10 @@ class _CallScreenState extends State<CallScreen> {
 
   void _logCallEvent(String event, [Map<String, dynamic>? data]) {
     final now = DateTime.now();
-    final timeStr = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}.${now.millisecond.toString().padLeft(3, '0')}';
-    debugPrint('📞 [$timeStr] CallScreen: $event ${data != null ? '- $data' : ''}');
+    final timeStr =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}.${now.millisecond.toString().padLeft(3, '0')}';
+    debugPrint(
+        '📞 [$timeStr] CallScreen: $event ${data != null ? '- $data' : ''}');
   }
 
   void _cancelTimer(Timer? timer) {
@@ -521,6 +593,9 @@ class _CallScreenState extends State<CallScreen> {
     _cancelAllTimers();
     _proximitySubscription?.cancel();
     _proximitySubscription = null;
+    _callManager.remoteCameraOnNotifier.removeListener(_onRemoteCameraChanged);
+    _callManager.remoteVideoRevisionNotifier
+        .removeListener(_onRemoteCameraChanged);
 
     if (widget.isIncoming) {
       _callManager.incomingScreenAccept = null;
@@ -577,59 +652,98 @@ class _CallScreenState extends State<CallScreen> {
       onPopInvokedWithResult: (bool didPop, Object? result) {
         if (didPop) {
           _logCallEvent('navigating_to_background');
+          _openPipWindowIfLive();
         } else {
           _minimize();
         }
       },
       child: Scaffold(
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-        body: Stack(
-          children: [
-            SafeArea(
-              // The header area scrolls when the screen is short, while the
-              // control bar stays pinned at the bottom. This replaces the
-              // IntrinsicHeight + Spacer combo, which forced an expensive
-              // double layout pass on every rebuild.
-              child: Column(
+        body: _isVideoSession
+            ? _buildVideoBody()
+            : Stack(
                 children: [
-                  Expanded(
-                    child: SingleChildScrollView(
-                      physics: const ClampingScrollPhysics(),
-                      child: Column(
-                        children: [
-                          Align(
-                            alignment: Alignment.topLeft,
-                            child: Padding(
-                              padding: const EdgeInsets.only(left: 10, top: 10),
-                              child: IconButton(
-                                icon: const Icon(Icons.keyboard_arrow_down, size: 35),
-                                color: ChatmeColors.textSecondary,
-                                onPressed: _minimize,
-                              ),
+                  SafeArea(
+                    // The header area scrolls when the screen is short, while the
+                    // control bar stays pinned at the bottom. This replaces the
+                    // IntrinsicHeight + Spacer combo, which forced an expensive
+                    // double layout pass on every rebuild.
+                    child: Column(
+                      children: [
+                        Expanded(
+                          child: SingleChildScrollView(
+                            physics: const ClampingScrollPhysics(),
+                            child: Column(
+                              children: [
+                                Align(
+                                  alignment: Alignment.topLeft,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(
+                                        left: 10, top: 10),
+                                    child: IconButton(
+                                      icon: const Icon(
+                                          Icons.keyboard_arrow_down,
+                                          size: 35),
+                                      color: ChatmeColors.textSecondary,
+                                      onPressed: _minimize,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                _buildHeaderSection(isDark),
+                                if (_hasError) _buildErrorDisplay(isDark),
+                              ],
                             ),
                           ),
-                          const SizedBox(height: 10),
-                          _buildHeaderSection(isDark),
-                          if (_hasError) _buildErrorDisplay(isDark),
-                        ],
-                      ),
+                        ),
+                        RepaintBoundary(
+                          child: _buildControlSection(isDark),
+                        ),
+                      ],
                     ),
                   ),
-                  RepaintBoundary(
-                    child: _buildControlSection(isDark),
-                  ),
+                  if (_isNearProximity && !kIsWeb && !_isVideoSession)
+                    Positioned.fill(
+                      child: Container(
+                        color: ChatmeColors.backgroundPrimary,
+                      ),
+                    ),
                 ],
               ),
-            ),
+      ),
+    );
+  }
 
-            if (_isNearProximity && !kIsWeb)
-              Positioned.fill(
-                child: Container(
-                  color: ChatmeColors.backgroundPrimary,
-                ),
-              ),
-          ],
-        ),
+  Widget _buildVideoBody() {
+    return VideoCallView(
+      peerName: widget.peerName,
+      peerPubkey: widget.peerPubkey,
+      peerColor: widget.peerColor,
+      isIncoming: widget.isIncoming,
+      relay: widget.relay,
+      callState: _callManager.callState,
+      isAcceptedByMe: _isAcceptedByMe,
+      hasError: _hasError,
+      errorMessage: _errorMessage,
+      callEnded: _callEnded,
+      isMuted: _callManager.isMuted,
+      isSpeakerOn: _callManager.isSpeakerOn,
+      isCameraOn: _callManager.isCameraOn,
+      isRemoteCameraOn: _callManager.isRemoteCameraOn,
+      isFrontCamera: _callManager.isFrontCamera,
+      localRenderer: _callManager.localRenderer,
+      remoteRenderer: _callManager.remoteRenderer,
+      onAccept: _acceptIncomingCall,
+      onEnd: _endCall,
+      onMinimize: _minimize,
+      onCamera: _toggleCamera,
+      onMute: _toggleMute,
+      onSpeaker: _toggleSpeaker,
+      onSwitchCamera: _switchCamera,
+      animateEntry: widget.animateEntry,
+      compact: useCallPipLayout(
+        inPictureInPicture: CallPipBridge.inPictureInPicture.value,
+        callEnded: _callEnded,
       ),
     );
   }
@@ -724,10 +838,15 @@ class _CallScreenState extends State<CallScreen> {
     final String? liveLabel = callStatusText(
       state: _callManager.callState,
       direction: direction,
+      mediaType: _isVideoSession ? CallMediaType.video : CallMediaType.voice,
     );
     final String statusStr = _callEnded
         ? callEndedLabel
-        : liveLabel ?? (widget.isIncoming ? "Incoming Call" : "Calling");
+        : liveLabel ??
+            (widget.isIncoming
+                ? incomingCallLabel(
+                    _isVideoSession ? CallMediaType.video : CallMediaType.voice)
+                : "Calling");
 
     return Text(
       statusStr,
@@ -763,7 +882,8 @@ class _CallScreenState extends State<CallScreen> {
       ),
       child: Row(
         children: [
-          const Icon(Icons.error_outline, color: ChatmeColors.statusDanger, size: 24),
+          const Icon(Icons.error_outline,
+              color: ChatmeColors.statusDanger, size: 24),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
@@ -782,9 +902,12 @@ class _CallScreenState extends State<CallScreen> {
   Widget _buildControlSection(bool isDark) {
     // A reopened incoming screen (for example from the floating bar) must not
     // offer "Accept" once the call has already moved past the pre-answer state.
-    final incomingPending = widget.isIncoming &&
-        !_isAcceptedByMe &&
-        _callManager.callState == CallState.idle;
+    final incomingPending = incomingActionsPending(
+      isIncoming: widget.isIncoming,
+      acceptedByMe: _isAcceptedByMe,
+      state: _callManager.callState,
+      callEnded: _callEnded,
+    );
 
     return Container(
       padding: const EdgeInsets.only(top: 20, bottom: 32),
@@ -805,8 +928,26 @@ class _CallScreenState extends State<CallScreen> {
 
   bool get _showCallControls =>
       _callManager.callState == CallState.active ||
-          _callManager.callState == CallState.reconnecting ||
-          _isAcceptedByMe;
+      _callManager.callState == CallState.reconnecting ||
+      _isAcceptedByMe;
+
+  void _onRemoteCameraChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _onPipModeChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _toggleCamera() {
+    _callManager.toggleCamera();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _switchCamera() async {
+    await _callManager.switchCamera();
+    if (mounted) setState(() {});
+  }
 
   void _toggleMute() {
     _callManager.toggleMute();
@@ -868,11 +1009,25 @@ class CallScreenNavigator {
   /// implementation silently did nothing, allowing two offers to stack
   /// two CallScreens.
   static bool _isShowing = false;
-  static int openScreens = 0;
+  static final ValueNotifier<int> openScreensNotifier = ValueNotifier<int>(0);
 
   /// Set by the call screen when it closes because the call ended (not when the
   /// user minimizes it).
   static bool _endedOnScreen = false;
+
+  static const MethodChannel _taskChannel =
+      MethodChannel('com.chatme.app/task');
+
+  /// Sends the app to the background while keeping the activity and the
+  /// Flutter engine alive.
+  static Future<void> _moveTaskToBack() async {
+    if (kIsWeb) return;
+    try {
+      await _taskChannel.invokeMethod('moveToBack');
+    } catch (e) {
+      debugPrint('[CallScreenNavigator] moveToBack failed | $e');
+    }
+  }
 
   static Future<void> showCallScreen({
     required BuildContext context,
@@ -884,6 +1039,7 @@ class CallScreenNavigator {
     String? remoteSdp,
     bool autoAccept = false,
     bool closeAppWhenCallEnds = false,
+    CallMediaType mediaType = CallMediaType.voice,
     VoidCallback? onCallEnded,
   }) async {
     if (_isShowing) {
@@ -908,6 +1064,7 @@ class CallScreenNavigator {
             peerColor: peerColor,
             remoteSdp: remoteSdp,
             autoAccept: autoAccept,
+            mediaType: mediaType,
             onClose: onCallEnded ?? () {},
           ),
         ),
@@ -915,20 +1072,27 @@ class CallScreenNavigator {
     } finally {
       _isShowing = false;
       // The call ended while the screen was open and the app was launched by
-      // the ringing notification: leave nothing of ChatMe on screen.
-      if (closeAppWhenCallEnds && _endedOnScreen) {
+      // the ringing notification: send the task to the back. Finishing the
+      // activity here would destroy the engine and make the next launch
+      // cold-start, losing the page that was open before the call.
+      if (callExitAction(
+            closeAppWhenCallEnds: closeAppWhenCallEnds,
+            endedOnScreen: _endedOnScreen,
+          ) ==
+          CallExitAction.moveTaskToBack) {
         _endedOnScreen = false;
 
         // Let stopCall finish first: it saves the call records after closing
-        // the connection, and the app must not be closed before that.
+        // the connection. The engine stays alive, so this is only about
+        // finishing the teardown before the task leaves the foreground.
         for (int i = 0;
-        i < 50 && CallManager.instance.callState != CallState.idle;
-        i++) {
+            i < 50 && CallManager.instance.callState != CallState.idle;
+            i++) {
           await Future.delayed(const Duration(milliseconds: 100));
         }
         await Future.delayed(const Duration(milliseconds: 700));
 
-        SystemNavigator.pop();
+        await _moveTaskToBack();
       }
     }
   }

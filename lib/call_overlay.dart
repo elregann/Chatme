@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'call_manager.dart';
+import 'calls/call_signal_media.dart';
 import 'core/theme/chatme_colors.dart';
 import 'core/utils/call_status_text.dart';
 import 'core/utils/duration_utils.dart';
@@ -10,7 +11,12 @@ import 'call.dart';
 
 /// Ends the floating call bar session as an explicit user action.
 Future<void> endCallFromOverlay(dynamic relay, CallManager manager) async {
-  relay.sendCallSignal(manager.activePeerPubkey ?? '', {'type': 'hangup'});
+  // The media type is the one recorded for the call on screen, so ending a
+  // ringing video call from this bar still sends a video cancel.
+  relay.sendCallSignal(
+    manager.activePeerPubkey ?? '',
+    hangupSignal(manager.mediaType),
+  );
   await manager.stopCall(sendHangupSignal: false, byUser: true);
 }
 
@@ -102,6 +108,7 @@ class _CallFloatingBarState extends State<CallFloatingBar> {
           isIncoming: manager.currentCallDirection == CallType.incoming,
           relay: widget.relay,
           peerColor: manager.activePeerColor ?? ChatmeColors.accentStrong,
+          mediaType: manager.mediaType,
         );
       },
       child: Container(
@@ -140,15 +147,30 @@ class _CallFloatingBarState extends State<CallFloatingBar> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Text(
-                      manager.activePeerName ?? 'Unknown',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: ChatmeColors.textPrimary,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (manager.isVideoCall) ...[
+                          const Icon(
+                            Icons.videocam,
+                            size: 14,
+                            color: ChatmeColors.textSecondary,
+                          ),
+                          const SizedBox(width: 5),
+                        ],
+                        Flexible(
+                          child: Text(
+                            manager.activePeerName ?? 'Unknown',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: ChatmeColors.textPrimary,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 1),
                     Text(

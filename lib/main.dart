@@ -41,6 +41,9 @@ import 'tab_chat.dart';
 import 'tab_discovery.dart';
 import 'call.dart';
 import 'call_manager.dart';
+import 'calls/call_media_type.dart';
+import 'calls/call_pip.dart';
+import 'calls/call_pip_host.dart';
 import 'call_notification_handler.dart';
 import 'ui/auth/create_account_page.dart';
 import 'ui/auth/permission_setup.dart';
@@ -85,6 +88,32 @@ bool shouldSkipMissedCallNote({
     if (eventId.isNotEmpty) return msg.id == eventId;
     return (msg.timestamp - timestampMs).abs() < 60000;
   });
+}
+
+/// Where a notification tap should navigate while the app is alive.
+enum NotificationTapTarget { ignore, chat, activeCall, incomingCall }
+
+/// Maps a notification response to the screen it should open.
+///
+/// Kept pure so the rule can be tested without a widget tree. Action buttons
+/// (Answer, Decline, End, Reply, Mark read) carry an [actionId] and are handled
+/// by their own branches, so they are not navigation taps.
+NotificationTapTarget notificationTapTarget({
+  required int? notificationId,
+  required String? actionId,
+  required String? payload,
+  required bool hasActiveCall,
+}) {
+  if (actionId != null) return NotificationTapTarget.ignore;
+  if (payload == null || payload.isEmpty) return NotificationTapTarget.ignore;
+  if (notificationId == CallNotificationHandler.incomingCallNotificationId) {
+    return NotificationTapTarget.incomingCall;
+  }
+  if (notificationId == CallNotificationHandler.activeCallNotificationId &&
+      hasActiveCall) {
+    return NotificationTapTarget.activeCall;
+  }
+  return NotificationTapTarget.chat;
 }
 
 void main() async {
@@ -139,6 +168,11 @@ void main() async {
     // CRITICAL: Set both launch flags BEFORE runApp() to avoid race condition with build()
     CallManager.instance.launchCallerPubkey = await NotificationHandler.peekCallLaunchPubkey();
     CallManager.instance.launchAutoAccept = await NotificationHandler.peekCallLaunchAutoAccept();
+    final launchPeer = CallManager.instance.launchCallerPubkey;
+    CallManager.instance.launchMediaType = (launchPeer != null && launchPeer.isNotEmpty
+            ? await BgInbox.peekIncomingCallMedia(launchPeer)
+            : null) ??
+        CallMediaType.voice;
 
     await NotificationHandler.stopOngoingCall();
 
@@ -194,7 +228,11 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
       _notificationPort = ReceivePort();
       IsolateNameServer.registerPortWithName(_notificationPort!.sendPort, 'chatme_notification_port');
       const MethodChannel('com.chatme.app/task').setMethodCallHandler((call) async {
-        if (call.method == 'openActiveCall') _openActiveCallScreen();
+        if (call.method == 'openActiveCall') {
+          _openActiveCallScreen(fromPipExpand: call.arguments == true);
+        } else if (call.method == 'pipModeChanged') {
+          CallPipBridge.onNativePipModeChanged(call.arguments == true);
+        }
       });
       _notificationPort!.listen((dynamic data) async {
         if (data is Map) {
@@ -206,11 +244,21 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
           final payload = data['payload'];
 
           if (actionId == null && payload != null) {
-            if (data['id'] == CallNotificationHandler.activeCallNotificationId &&
-                CallManager.instance.callState != CallState.idle) {
-              _openActiveCallScreen();
-            } else {
-              _navigateToChat(payload);
+            switch (notificationTapTarget(
+              notificationId: data['id'] is int ? data['id'] as int : null,
+              actionId: actionId is String ? actionId : null,
+              payload: payload is String ? payload : null,
+              hasActiveCall:
+                  CallManager.instance.callState != CallState.idle,
+            )) {
+              case NotificationTapTarget.incomingCall:
+                _openIncomingCallScreen();
+              case NotificationTapTarget.activeCall:
+                _openActiveCallScreen();
+              case NotificationTapTarget.chat:
+                _navigateToChat(payload);
+              case NotificationTapTarget.ignore:
+                break;
             }
           } else if (actionId == 'REPLY_ACTION' && input != null && payload != null) {
             _relayManager.connectIfNeeded();
@@ -409,6 +457,58 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
         peerColor: pending.callerColor,
         remoteSdp: pending.remoteSdp,
         autoAccept: true,
+        mediaType: pending.mediaType,
+      );
+    });
+  }
+
+  /// Shows the ringing call screen when the user taps the call notification,
+  /// or when Android launches it from the notification's full-screen intent.
+  ///
+  /// The plugin reuses the notification tap intent for the full-screen launch,
+  /// so without this branch that launch fell through to [_navigateToChat] and
+  /// opened the caller's room instead of the call.
+  void _openIncomingCallScreen() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final pending = CallManager.instance.pendingIncoming;
+      if (pending == null) {
+        // A tap on a stale ringing notification must not arm anything while
+        // another call is already live.
+        if (CallManager.instance.callState != CallState.idle) return;
+        // Backgrounded app: the relay may not have delivered the offer yet.
+        // Let the relay open the screen as soon as it arrives, through the
+        // same pending-call contract used by a notification launch.
+        CallManager.instance.openCallScreenOnOffer = true;
+        CallManager.instance.openCallScreenAtMs =
+            DateTime.now().millisecondsSinceEpoch;
+        _relayManager.connectIfNeeded();
+        return;
+      }
+
+      final ctx = navigatorKey.currentContext;
+      if (ctx == null) {
+        // Navigator not ready yet (cold start): retry shortly.
+        Future.delayed(
+          const Duration(milliseconds: 500),
+          _openIncomingCallScreen,
+        );
+        return;
+      }
+      if (CallScreenNavigator.openScreensNotifier.value > 0) return;
+
+      CallScreenNavigator.showCallScreen(
+        context: ctx,
+        peerName: pending.callerName,
+        peerPubkey: pending.callerPubkey,
+        isIncoming: true,
+        relay: _relayManager,
+        peerColor: pending.callerColor,
+        remoteSdp: pending.remoteSdp,
+        autoAccept: false,
+        // A notification can be opened over the lockscreen. Close the app when
+        // the call ends so the main screen is not left sitting on top of it.
+        closeAppWhenCallEnds: true,
+        mediaType: pending.mediaType,
       );
     });
   }
@@ -459,6 +559,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
 
     // Save the room bubble first so the calls tab can never show an entry
     // without a matching bubble.
+    final mediaType = pending?.mediaType ?? CallMediaType.voice;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final bubbleKey = await ChatManager.instance.saveCallBubble(
       myPubkey: AppSettings.instance.myPubkey,
@@ -466,6 +567,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
       direction: 'incoming',
       durationSeconds: 0,
       timestampMs: nowMs,
+      mediaType: mediaType,
     );
 
     if (bubbleKey == null) {
@@ -480,7 +582,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
           peerPubkey: target,
           peerName: callerName,
           direction: 'incoming',
-          mediaType: 'voice',
+          mediaType: mediaType.wireValue,
           timestamp: nowMs,
           durationSeconds: 0,
         ));
@@ -736,6 +838,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
           ts,
           'missed',
           eventId: note.eventId.isEmpty ? null : note.eventId,
+          mediaType: note.mediaType,
         );
       }
 
@@ -781,6 +884,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
     int ts,
     String direction, {
     String? eventId,
+    CallMediaType mediaType = CallMediaType.voice,
   }) async {
     final contact = Hive.box<Contact>('contacts').get(peer);
     final name = contact?.displayName ?? AppSettings.formatDisplayName(peer);
@@ -795,6 +899,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
       durationSeconds: 0,
       timestampMs: ts,
       messageId: eventId,
+      mediaType: mediaType,
       notify: false,
     );
     if (bubbleKey == null) {
@@ -820,7 +925,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
         peerPubkey: peer,
         peerName: name,
         direction: direction,
-        mediaType: 'voice',
+        mediaType: mediaType.wireValue,
         timestamp: ts,
         durationSeconds: 0,
       ));
@@ -840,25 +945,44 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
     await manager.stopCall(sendHangupSignal: false, byUser: true);
   }
 
-  void _openActiveCallScreen() {
+  void _openActiveCallScreen({bool fromPipExpand = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ctx = navigatorKey.currentContext;
       final manager = CallManager.instance;
       if (ctx == null || manager.callState == CallState.idle) return;
-      if (CallScreenNavigator.openScreens > 0) return;
-      Navigator.of(ctx).push(
-        MaterialPageRoute(
-          fullscreenDialog: true,
-          builder: (context) => CallScreen(
-            peerName: manager.activePeerName ?? 'Unknown',
-            peerPubkey: manager.activePeerPubkey ?? '',
-            isIncoming: false,
-            relay: _relayManager,
-            peerColor: manager.activePeerColor ?? Colors.blue,
-            onClose: () {},
-          ),
-        ),
-      );
+      if (CallScreenNavigator.openScreensNotifier.value > 0) return;
+      final route = fromPipExpand
+          ? PageRouteBuilder<void>(
+              // No route animation: the video is already full screen in the
+              // native PiP window, so we reveal the call screen in place and let
+              // CallScreen fade its controls in.
+              transitionDuration: Duration.zero,
+              reverseTransitionDuration: Duration.zero,
+              pageBuilder: (context, animation, secondaryAnimation) =>
+                  CallScreen(
+                peerName: manager.activePeerName ?? 'Unknown',
+                peerPubkey: manager.activePeerPubkey ?? '',
+                isIncoming: false,
+                relay: _relayManager,
+                peerColor: manager.activePeerColor ?? Colors.blue,
+                mediaType: manager.mediaType,
+                animateEntry: true,
+                onClose: () {},
+              ),
+            )
+          : MaterialPageRoute<void>(
+              fullscreenDialog: true,
+              builder: (context) => CallScreen(
+                peerName: manager.activePeerName ?? 'Unknown',
+                peerPubkey: manager.activePeerPubkey ?? '',
+                isIncoming: false,
+                relay: _relayManager,
+                peerColor: manager.activePeerColor ?? Colors.blue,
+                mediaType: manager.mediaType,
+                onClose: () {},
+              ),
+            );
+      Navigator.of(ctx).push(route);
     });
   }
 
@@ -937,6 +1061,16 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
         theme: _buildTheme(),
         darkTheme: _buildTheme(),
         initialRoute: '/',
+        builder: (context, child) => CallPipHost(
+          manager: CallManager.instance,
+          relayManager: _relayManager,
+          inPictureInPicture: CallPipBridge.inPictureInPicture,
+          openScreens: CallScreenNavigator.openScreensNotifier,
+          setAutoEnter: CallPipBridge.setAutoEnter,
+          exitPip: CallPipBridge.exit,
+          onOpenCall: _openActiveCallScreen,
+          child: child ?? const SizedBox.shrink(),
+        ),
         routes: {
           '/': (context) {
             if (!AppSettings.instance.hasIdentity) {
@@ -962,6 +1096,7 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
                 peerColor: peerColor,
                 onClose: () {},
                 autoAccept: CallManager.instance.launchAutoAccept,
+                mediaType: CallManager.instance.launchMediaType,
               );
             }
             return MainScreen(
@@ -1066,6 +1201,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         return RootBackGuard(
           allowExit: callState == CallState.idle,
           onMoveToBack: () {
+            unawaited(CallPipWindow.openIfLive(CallManager.instance));
             const MethodChannel('com.chatme.app/task')
                 .invokeMethod('moveToBack');
           },

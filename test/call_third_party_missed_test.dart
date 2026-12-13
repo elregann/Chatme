@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:bip340/bip340.dart' as bip340;
 import 'package:chatme/call_manager.dart';
+import 'package:chatme/calls/call_media_type.dart';
 import 'package:chatme/chat_manager.dart';
 import 'package:chatme/core/utils/bg_inbox.dart';
 import 'package:chatme/core/utils/call_signal_push_id.dart';
@@ -128,7 +129,8 @@ void main() {
         .where((m) => m.plaintext.startsWith('[CALL]:missed:'))
         .toList();
 
-    test('an ignored offer followed by a hangup leaves a missed call', () async {
+    test('an ignored offer followed by a hangup leaves a missed call',
+        () async {
       final manager = CallManager.instance;
       final pushId = CallSignalPushId.cancel('rumor_c1');
 
@@ -150,6 +152,35 @@ void main() {
       final logs = Hive.box<CallLog>('call_logs');
       expect(logs.containsKey(pushId), isTrue);
       expect(logs.get(pushId)!.direction, 'missed');
+    });
+
+    test('an ignored video offer keeps the video icon in history', () async {
+      final manager = CallManager.instance;
+      final pushId = CallSignalPushId.cancel('rumor_c5');
+
+      await manager.noteThirdPartySignal(
+        type: 'offer',
+        sender: peerC,
+        eventId: 'offer_c5',
+        ignored: true,
+        mediaType: CallMediaType.video,
+      );
+      await manager.noteThirdPartySignal(
+        type: 'hangup',
+        sender: peerC,
+        eventId: 'rumor_c5',
+        ignored: true,
+      );
+
+      expect(missedBubbles().map((m) => m.id), [pushId]);
+      expect(
+        missedBubbles().single.plaintext,
+        '[CALL]:missed:video:duration:0',
+      );
+      expect(
+        Hive.box<CallLog>('call_logs').get(pushId)!.mediaType,
+        CallMediaType.video.wireValue,
+      );
     });
 
     test('the same hangup delivered twice leaves one missed call', () async {

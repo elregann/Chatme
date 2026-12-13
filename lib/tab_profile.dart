@@ -20,6 +20,7 @@ import 'ui/profile/relay_status.dart';
 import 'ui/profile/file_servers.dart';
 import 'ui/profile/key_converter.dart';
 import 'ui/profile/privacy_policy_page.dart';
+import 'ui/profile/video_call_quality_page.dart';
 import 'ui/qr/qr_code_page.dart';
 import 'widgets/profile_bio.dart';
 import 'ui/chat_image_crop_page.dart';
@@ -509,6 +510,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           'link_previews_enabled',
           'read_receipts_enabled',
           'save_to_gallery',
+          'call_video_quality',
         ],
       ),
       builder: (context, _, __) {
@@ -792,6 +794,39 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                       ),
                     ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+                _buildSectionTitle('Calls', textSecondary),
+                Card(
+                  elevation: 0,
+                  color: cardColor,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: const BorderSide(color: borderColor, width: 0.5),
+                  ),
+                  child: ListTile(
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
+                    leading: const Icon(Icons.videocam_outlined,
+                        color: textPrimary, size: 18),
+                    title: const Text('Video quality',
+                        style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                            color: textPrimary)),
+                    subtitle: Text(
+                      settings.videoCallQuality.summary,
+                      style:
+                          const TextStyle(fontSize: 12, color: textSecondary),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded,
+                        color: textSecondary),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (context) => const VideoCallQualityPage()),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 24),

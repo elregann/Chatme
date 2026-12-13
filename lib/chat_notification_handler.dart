@@ -18,6 +18,8 @@ import 'core/utils/notification_summary.dart';
 import 'core/utils/sync_gate.dart';
 import 'core/utils/shortcut_helper.dart';
 import 'call_notification_handler.dart';
+import 'calls/call_media_type.dart';
+import 'calls/call_notification_text.dart';
 import 'core/utils/bg_inbox.dart';
 import 'services/identity_secret_store.dart';
 
@@ -42,6 +44,10 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     final busyWith = await BgInbox.activeCallPeer();
     if (busyWith != null && busyWith != senderPubkey) return;
 
+    // Older pushes and older senders have no media field: stay voice.
+    final mediaType = CallMediaType.fromWire(message.data['mediaType']);
+    await BgInbox.recordIncomingCall(senderPubkey, mediaType);
+
     final callPlugin = FlutterLocalNotificationsPlugin();
     await callPlugin.initialize(const InitializationSettings(
       android: AndroidInitializationSettings('@drawable/ic_stat_chatme'),
@@ -52,17 +58,20 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       callerName: senderName,
       nameHint: ChatNotificationHandler.pushNameHint(message.data),
       avatarHint: ChatNotificationHandler.pushAvatarHint(message.data),
+      mediaType: mediaType,
     );
     return;
   }
 
   // Caller hung up or timed out: dismiss the ringing notification.
   if (message.data['type'] == 'call_cancel') {
+    final mediaType = CallMediaType.fromWire(message.data['mediaType']);
     final cancelPlugin = FlutterLocalNotificationsPlugin();
     await cancelPlugin.initialize(const InitializationSettings(
       android: AndroidInitializationSettings('@drawable/ic_stat_chatme'),
     ));
-    await cancelPlugin.cancel(CallNotificationHandler.incomingCallNotificationId);
+    await cancelPlugin
+        .cancel(CallNotificationHandler.incomingCallNotificationId);
 
     // Same contract as a chat push: one flag per event id. A local relay
     // teardown consumes it, so the two paths cannot show two Missed Call rows.
@@ -73,13 +82,17 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     await settingsBox.put('notified_$eventId', true);
 
     // Leave a note: the app saves the missed call the next time it opens.
-    await BgInbox.recordMissedCall(senderPubkey, eventId: eventId);
+    await BgInbox.recordMissedCall(
+      senderPubkey,
+      eventId: eventId,
+      mediaType: mediaType,
+    );
 
     // Show "Missed Call" like a chat notification (same style, avatar and name).
     await ChatNotificationHandler.showChatNotification(
       senderPubkey: senderPubkey,
       senderName: senderName,
-      message: 'Missed Call',
+      message: missedCallNotificationText(mediaType),
       showActions: true,
       replyOnly: true,
       messageId: eventId,
@@ -251,7 +264,13 @@ class ChatNotificationHandler {
       // the app is foregrounded. Keep the same fallback here so the room bubble
       // can still be rebuilt if the relay hangup signal is missed.
       if (senderPubkey.isNotEmpty && eventId.isNotEmpty) {
-        await BgInbox.recordMissedCall(senderPubkey, eventId: eventId);
+        // Keep the media from the push so a cold-start rebuild still knows
+        // this was a video call.
+        await BgInbox.recordMissedCall(
+          senderPubkey,
+          eventId: eventId,
+          mediaType: CallMediaType.fromWire(message.data['mediaType']),
+        );
       }
       return;
     }
@@ -271,7 +290,8 @@ class ChatNotificationHandler {
       try {
         final settingsBox = Hive.box('settings');
         final myPrivkey = await SecureIdentitySecretStore.readPrivkeySafe();
-        final myPubkey = settingsBox.get('my_pubkey', defaultValue: '') as String;
+        final myPubkey =
+            settingsBox.get('my_pubkey', defaultValue: '') as String;
         if (myPrivkey.isNotEmpty) {
           final result = await Nip17.unwrap(
             giftWrapEvent: {
@@ -332,7 +352,12 @@ class ChatNotificationHandler {
   /// Stable notification ID derived from pubkey (survives app restarts).
   static int notificationId(String pubkey) {
     final digest = sha256.convert(utf8.encode(pubkey)).bytes;
-    return ((digest[0] << 24) | (digest[1] << 16) | (digest[2] << 8) | digest[3]).abs() % 1000000;
+    return ((digest[0] << 24) |
+                (digest[1] << 16) |
+                (digest[2] << 8) |
+                digest[3])
+            .abs() %
+        1000000;
   }
 
   /// One message keeps one stack entry even when a retry gets a new wrap id.
@@ -426,7 +451,8 @@ class ChatNotificationHandler {
       cancelNotification: true,
     );
 
-    final AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
+    final AndroidNotificationDetails androidDetails =
+        AndroidNotificationDetails(
       channelId,
       channelName,
       channelDescription: channelDescription,
@@ -450,11 +476,13 @@ class ChatNotificationHandler {
       groupAlertBehavior: GroupAlertBehavior.children,
     );
 
-    final NotificationDetails details = NotificationDetails(android: androidDetails);
+    final NotificationDetails details =
+        NotificationDetails(android: androidDetails);
 
     if (pluginInstance != null) {
       try {
-        await pluginInstance.show(notifId, displayName, message, details, payload: senderPubkey);
+        await pluginInstance.show(notifId, displayName, message, details,
+            payload: senderPubkey);
       } catch (e) {
         debugPrint('[Notification] Show failed | $e');
       }
@@ -529,7 +557,8 @@ class ChatNotificationHandler {
     final preview = NotificationSummary.previewFor(latest);
     if (preview == null) return;
 
-    final AndroidNotificationDetails summaryDetails = AndroidNotificationDetails(
+    final AndroidNotificationDetails summaryDetails =
+        AndroidNotificationDetails(
       channelId,
       channelName,
       channelDescription: channelDescription,
@@ -538,7 +567,8 @@ class ChatNotificationHandler {
       category: AndroidNotificationCategory.message,
       groupKey: groupKey,
       setAsGroupSummary: true,
-      styleInformation: InboxStyleInformation(NotificationSummary.linesFor(latest)),
+      styleInformation:
+          InboxStyleInformation(NotificationSummary.linesFor(latest)),
       icon: '@drawable/ic_stat_chatme',
       color: ChatmeColors.notificationAccent,
       autoCancel: true,
@@ -575,7 +605,8 @@ class ChatNotificationHandler {
   }
 
   /// Dismiss all chat notifications.
-  static Future<void> clearAllNotifications(FlutterLocalNotificationsPlugin plugin) async {
+  static Future<void> clearAllNotifications(
+      FlutterLocalNotificationsPlugin plugin) async {
     await plugin.cancelAll();
     try {
       await BgInbox.clearAllStacks();
