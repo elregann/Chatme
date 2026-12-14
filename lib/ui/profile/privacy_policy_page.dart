@@ -78,7 +78,7 @@ class PrivacyPolicyPage extends StatelessWidget {
               section: PrivacyPolicyContent.sections[i],
             ),
             if (i < PrivacyPolicyContent.sections.length - 1)
-              const Divider(color: borderColor, height: 40),
+              const Divider(color: borderColor, height: 48),
           ],
           const SizedBox(height: 32),
           Text(
@@ -114,7 +114,7 @@ class _PolicySection extends StatelessWidget {
           section.title,
           style: const TextStyle(
             fontSize: 14,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.bold,
             color: textPrimary,
           ),
         ),

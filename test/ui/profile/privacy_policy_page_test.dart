@@ -39,8 +39,11 @@ void main() {
     expect(allText, contains('NIP-44'));
     expect(allText, contains('Blossom'));
     expect(allText, contains('DTLS-SRTP'));
+    expect(allText, contains('video call'));
+    expect(allText, contains('Call history'));
     expect(allText, contains('Link previews are off by default'));
     expect(allText, contains('Read receipts can be turned off'));
+    expect(allText, contains('Saving received photos to your gallery is off by default'));
     expect(allText, contains('best effort'));
     expect(allText, contains('not been independently audited'));
     expect(allText, contains('private key or recovery phrase'));

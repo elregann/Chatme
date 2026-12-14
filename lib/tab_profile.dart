@@ -9,7 +9,6 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'services/account_logout.dart';
 import 'services/app_settings.dart';
 import 'services/chatme_toast.dart';
-import 'services/link_preview_service.dart';
 import 'core/utils/key_utils.dart';
 import 'ui/profile/security_vault.dart';
 import 'ui/profile/recovery_phrase.dart';
@@ -21,8 +20,11 @@ import 'ui/profile/file_servers.dart';
 import 'ui/profile/key_converter.dart';
 import 'ui/profile/privacy_policy_page.dart';
 import 'ui/profile/video_call_quality_page.dart';
+import 'ui/profile/privacy_page.dart';
+import 'ui/profile/how_to_chat_page.dart';
 import 'ui/qr/qr_code_page.dart';
 import 'widgets/profile_bio.dart';
+import 'widgets/profile_menu.dart';
 import 'ui/chat_image_crop_page.dart';
 import 'package:remixicon/remixicon.dart';
 import 'dart:io' show File, Platform;
@@ -369,48 +371,98 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  // Widget title section - Updated color to textSecondary
-  Widget _buildSectionTitle(String title, Color color) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Text(
-        title.toUpperCase(),
-        style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.bold,
-            letterSpacing: 1.5,
-            color: color),
+  Widget _buildNpubPill(String pubkey) {
+    final npub = KeyUtils.toNpub(pubkey);
+    final short = AppSettings.formatDisplayName(pubkey);
+
+    return Material(
+      color: ChatmeColors.surfaceMenu,
+      shape: const StadiumBorder(
+        side: BorderSide(color: ChatmeColors.borderSubtle, width: 0.5),
+      ),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: () {
+          Clipboard.setData(ClipboardData(text: npub));
+          HapticFeedback.lightImpact();
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                short,
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 12,
+                  color: ChatmeColors.textSecondary,
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(Icons.copy_rounded,
+                  size: 14, color: ChatmeColors.textSecondary),
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  // Widget step guide
-  Widget _buildGuideStep(
-      BuildContext context, int step, String text, Color textStyleColor) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 10,
-            backgroundColor: Colors.grey.withAlpha(50),
-            child: Text(
-              step.toString(),
-              style: TextStyle(
-                fontSize: 10,
-                color: textStyleColor,
-                fontWeight: FontWeight.bold,
-              ),
+  Future<void> _openLicenses() async {
+    final List<LicenseEntry> licenses = await LicenseRegistry.licenses.toList();
+    if (!mounted) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => Scaffold(
+          backgroundColor: ChatmeColors.backgroundPrimary,
+          appBar: AppBar(
+            backgroundColor: ChatmeColors.backgroundPrimary,
+            elevation: 0,
+            scrolledUnderElevation: 0,
+            centerTitle: true,
+            title: const Text('Licenses',
+                style: TextStyle(
+                    fontWeight: FontWeight.w500,
+                    fontSize: 16,
+                    color: ChatmeColors.textPrimary)),
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back_ios_rounded,
+                  color: ChatmeColors.textPrimary, size: 18),
+              onPressed: () => Navigator.pop(context),
             ),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              text,
-              style: TextStyle(fontSize: 14, color: textStyleColor),
-            ),
+          body: ListView.builder(
+            padding: const EdgeInsets.all(24.0),
+            itemCount: licenses.length,
+            itemBuilder: (context, index) {
+              final entry = licenses[index];
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(entry.packages.join(', '),
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                          color: ChatmeColors.textPrimary)),
+                  const SizedBox(height: 8),
+                  ...entry.paragraphs.map((p) => Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(p.text,
+                            style: const TextStyle(
+                                fontSize: 14,
+                                height: 1.6,
+                                color: ChatmeColors.textSecondary)),
+                      )),
+                  if (index < licenses.length - 1)
+                    const Divider(
+                        color: ChatmeColors.borderSubtle, height: 48),
+                ],
+              );
+            },
           ),
-        ],
+        ),
       ),
     );
   }
@@ -507,9 +559,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
           'my_about',
           'my_photo_path',
           'my_photo_url',
-          'link_previews_enabled',
-          'read_receipts_enabled',
-          'save_to_gallery',
           'call_video_quality',
         ],
       ),
@@ -517,10 +566,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         final settings = AppSettings.instance;
 
         const bgColor = ChatmeColors.backgroundPrimary;
-        const cardColor = ChatmeColors.surfaceMenu;
-        const borderColor = ChatmeColors.borderSubtle;
         const textPrimary = ChatmeColors.textPrimary;
-        const textSecondary = ChatmeColors.textSecondary;
 
         return Scaffold(
           backgroundColor: bgColor,
@@ -644,485 +690,110 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         emptyHint: 'Add a bio',
                         onEmptyTap: _openGlobalId,
                       ),
+                      const SizedBox(height: 12),
+                      _buildNpubPill(settings.myPubkey),
                     ],
                   ),
                 ),
                 const SizedBox(height: 24),
-                _buildSectionTitle('Global ID', textSecondary),
-                Card(
-                  elevation: 0,
-                  color: cardColor,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: const BorderSide(color: borderColor, width: 0.5),
-                  ),
-                  child: ListTile(
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                    title: Text(
-                      AppSettings.instance.myNip05.isNotEmpty
-                          ? AppSettings.instance.myNip05
-                          : 'Claim your ID',
-                      style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                          color: textPrimary),
+                ProfileMenuCard(
+                  children: [
+                    ProfileMenuTile(
+                      icon: Remix.user_line,
+                      title: 'Profile',
+                      onTap: _openGlobalId,
                     ),
-                    trailing: const Icon(Icons.chevron_right_rounded,
-                        color: textSecondary),
-                    onTap: _openGlobalId,
-                  ),
-                ),
-                const SizedBox(height: 24),
-                _buildSectionTitle('Your Npub', textSecondary),
-                Card(
-                  elevation: 0,
-                  color: cardColor,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      side: const BorderSide(color: borderColor, width: 0.5)),
-                  child: ListTile(
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                    title: SelectableText(
-                      KeyUtils.toNpub(settings.myPubkey),
-                      style: const TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 13,
-                          color: textSecondary),
-                    ),
-                    trailing: Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        onTap: () {
-                          Clipboard.setData(ClipboardData(
-                              text: KeyUtils.toNpub(settings.myPubkey)));
-                          HapticFeedback.lightImpact();
-                        },
-                        borderRadius: BorderRadius.circular(50),
-                        child: Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                              color: textSecondary.withAlpha(20),
-                              shape: BoxShape.circle),
-                          child: const Icon(Icons.copy_rounded,
-                              color: textSecondary, size: 18),
-                        ),
+                    ProfileMenuTile(
+                      icon: Remix.server_fill,
+                      title: 'Relays',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (context) => RelayStatusPage(
+                                relayManager: widget.relayManager)),
                       ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 24),
-                _buildSectionTitle('Tools', textSecondary),
-                Card(
-                  elevation: 0,
-                  color: cardColor,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: const BorderSide(color: borderColor, width: 0.5),
-                  ),
-                  child: ListTile(
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                    leading: const Icon(Icons.swap_horiz_rounded,
-                        color: textPrimary, size: 18),
-                    title: const Text('Key Converter',
-                        style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                            color: textPrimary)),
-                    trailing: const Icon(Icons.chevron_right_rounded,
-                        color: textSecondary),
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (context) => const KeyConverterPage()),
+                    ProfileMenuTile(
+                      icon: Icons.cloud_upload_outlined,
+                      title: 'File servers',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (context) => const FileServersPage()),
+                      ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 24),
-                _buildSectionTitle('Network', textSecondary),
-                Card(
-                  elevation: 0,
-                  color: cardColor,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: const BorderSide(color: borderColor, width: 0.5),
-                  ),
-                  child: Column(
-                    children: [
-                      ListTile(
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12)),
-                        leading: const Icon(Remix.server_fill,
-                            color: textPrimary, size: 18),
-                        title: const Text('Relays',
-                            style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: textPrimary)),
-                        trailing: const Icon(Icons.chevron_right_rounded,
-                            color: textSecondary),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                              builder: (context) => RelayStatusPage(
-                                  relayManager: widget.relayManager)),
-                        ),
+                    ProfileMenuTile(
+                      icon: Icons.videocam_outlined,
+                      title: 'Video quality',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (context) => const VideoCallQualityPage()),
                       ),
-                      const Divider(
-                          height: 0.5,
-                          thickness: 0.5,
-                          color: borderColor,
-                          indent: 56),
-                      ListTile(
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12)),
-                        leading: const Icon(Icons.cloud_upload_outlined,
-                            color: textPrimary, size: 18),
-                        title: const Text('File servers',
-                            style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: textPrimary)),
-                        trailing: const Icon(Icons.chevron_right_rounded,
-                            color: textSecondary),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                              builder: (context) => const FileServersPage()),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 24),
-                _buildSectionTitle('Calls', textSecondary),
-                Card(
-                  elevation: 0,
-                  color: cardColor,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: const BorderSide(color: borderColor, width: 0.5),
-                  ),
-                  child: ListTile(
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                    leading: const Icon(Icons.videocam_outlined,
-                        color: textPrimary, size: 18),
-                    title: const Text('Video quality',
-                        style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                            color: textPrimary)),
-                    subtitle: Text(
-                      settings.videoCallQuality.summary,
-                      style:
-                          const TextStyle(fontSize: 12, color: textSecondary),
                     ),
-                    trailing: const Icon(Icons.chevron_right_rounded,
-                        color: textSecondary),
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (context) => const VideoCallQualityPage()),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                ProfileMenuCard(
+                  children: [
+                    ProfileMenuTile(
+                      icon: Icons.shield_outlined,
+                      title: 'Privacy',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (context) => const PrivacyPage()),
+                      ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 24),
-                _buildSectionTitle('Privacy', textSecondary),
-                Card(
-                  elevation: 0,
-                  color: cardColor,
-                  clipBehavior: Clip.antiAlias,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: const BorderSide(color: borderColor, width: 0.5),
-                  ),
-                  child: Column(
-                    children: [
-                      SwitchListTile(
-                        secondary: const Icon(Icons.link_rounded,
-                            color: textPrimary, size: 18),
-                        title: const Text('Link previews',
-                            style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: textPrimary)),
-                        subtitle: const Text(
-                          'Loads the linked site to show a preview. The site can see your IP address.',
-                          style: TextStyle(fontSize: 12, color: textSecondary),
-                        ),
-                        value: settings.linkPreviewsEnabled,
-                        onChanged: (value) async {
-                          await settings.setLinkPreviewsEnabled(value);
-                          if (!value) await LinkPreviewService.instance.clear();
-                        },
-                      ),
-                      const Divider(
-                          height: 0.5,
-                          thickness: 0.5,
-                          color: borderColor,
-                          indent: 56),
-                      SwitchListTile(
-                        secondary: const Icon(Icons.done_all_rounded,
-                            color: textPrimary, size: 18),
-                        title: const Text('Read receipts',
-                            style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: textPrimary)),
-                        subtitle: const Text(
-                          "When off, you won't send or see blue ticks.",
-                          style: TextStyle(fontSize: 12, color: textSecondary),
-                        ),
-                        value: settings.readReceiptsEnabled,
-                        onChanged: (value) =>
-                            settings.setReadReceiptsEnabled(value),
-                      ),
-                      const Divider(
-                          height: 0.5,
-                          thickness: 0.5,
-                          color: borderColor,
-                          indent: 56),
-                      SwitchListTile(
-                        secondary: const Icon(Icons.photo_library_outlined,
-                            color: textPrimary, size: 18),
-                        title: const Text('Save to Gallery',
-                            style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: textPrimary)),
-                        subtitle: const Text(
-                          'Copies photos you receive to a Chatme album. Other apps with photo access can see them.',
-                          style: TextStyle(fontSize: 12, color: textSecondary),
-                        ),
-                        value: settings.saveToGalleryEnabled,
-                        onChanged: (value) =>
-                            settings.setSaveToGalleryEnabled(value),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 24),
-                _buildSectionTitle('Security & Account', textSecondary),
-                Card(
-                  elevation: 0,
-                  color: cardColor,
-                  clipBehavior: Clip.antiAlias,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      side: const BorderSide(color: borderColor, width: 0.5)),
-                  child: Column(
-                    children: [
-                      ListTile(
-                        leading: const Icon(Remix.eye_fill,
-                            color: textPrimary, size: 18),
-                        title: const Text('Recovery Phrase',
-                            style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: textPrimary)),
-                        trailing: const Icon(Icons.chevron_right_rounded,
-                            color: textSecondary),
-                        onTap: () => _showMnemonicDialog(context),
-                      ),
-                      const Divider(
-                          height: 0.5,
-                          thickness: 0.5,
-                          color: borderColor,
-                          indent: 56),
-                      ListTile(
-                        leading: const Icon(Remix.key_fill,
-                            color: textPrimary, size: 18),
-                        title: const Text('Security Vault',
-                            style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: textPrimary)),
-                        trailing: const Icon(Icons.chevron_right_rounded,
-                            color: textSecondary),
-                        onTap: () => _showBackupDialog(context),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 24),
-                _buildSectionTitle('Information', textSecondary),
-                Card(
-                  elevation: 0,
-                  color: cardColor,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      side: const BorderSide(color: borderColor, width: 0.5)),
-                  child: Column(
-                    children: [
-                      ListTile(
-                        shape: const RoundedRectangleBorder(
-                          borderRadius:
-                              BorderRadius.vertical(top: Radius.circular(12)),
-                        ),
-                        leading: const Icon(Icons.privacy_tip_outlined,
-                            color: textPrimary, size: 18),
-                        title: const Text('Privacy Policy',
-                            style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: textPrimary)),
-                        trailing: const Icon(Icons.chevron_right_rounded,
-                            color: textSecondary),
-                        onTap: () => _openPrivacyPolicy(context),
-                      ),
-                      const Divider(
-                          height: 0.5,
-                          thickness: 0.5,
-                          color: borderColor,
-                          indent: 56),
-                      ListTile(
-                        shape: const RoundedRectangleBorder(
-                          borderRadius: BorderRadius.vertical(
-                              bottom: Radius.circular(12)),
-                        ),
-                        leading: const Icon(Icons.article_outlined,
-                            color: textPrimary, size: 18),
-                        title: const Text('Licenses',
-                            style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: textPrimary)),
-                        trailing: const Icon(Icons.chevron_right_rounded,
-                            color: textSecondary),
-                        onTap: () async {
-                          final List<LicenseEntry> licenses =
-                              await LicenseRegistry.licenses.toList();
-                          if (!context.mounted) return;
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => Scaffold(
-                                backgroundColor: bgColor,
-                                appBar: AppBar(
-                                  backgroundColor: bgColor,
-                                  elevation: 0,
-                                  scrolledUnderElevation: 0,
-                                  centerTitle: true,
-                                  title: const Text('Licenses',
-                                      style: TextStyle(
-                                          fontWeight: FontWeight.w500,
-                                          fontSize: 16,
-                                          color: textPrimary)),
-                                  leading: IconButton(
-                                    icon: const Icon(
-                                        Icons.arrow_back_ios_rounded,
-                                        color: textPrimary,
-                                        size: 18),
-                                    onPressed: () => Navigator.pop(context),
-                                  ),
-                                ),
-                                body: ListView.builder(
-                                  padding: const EdgeInsets.all(24.0),
-                                  itemCount: licenses.length,
-                                  itemBuilder: (context, index) {
-                                    final entry = licenses[index];
-                                    return Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(entry.packages.join(', '),
-                                            style: const TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                                fontSize: 14,
-                                                color: textPrimary)),
-                                        const SizedBox(height: 8),
-                                        ...entry.paragraphs.map((p) => Padding(
-                                              padding: const EdgeInsets.only(
-                                                  bottom: 8),
-                                              child: Text(p.text,
-                                                  style: const TextStyle(
-                                                      fontSize: 14,
-                                                      height: 1.6,
-                                                      color: textSecondary)),
-                                            )),
-                                        if (index < licenses.length - 1)
-                                          const Divider(
-                                              color: borderColor, height: 48),
-                                      ],
-                                    );
-                                  },
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 24),
-                _buildSectionTitle('How to Chat', textSecondary),
-                Card(
-                  elevation: 0,
-                  color: cardColor,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      side: const BorderSide(color: borderColor, width: 0.5)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      children: [
-                        _buildGuideStep(
-                            context,
-                            1,
-                            'Set your handle in Global ID to be searchable',
-                            textPrimary),
-                        _buildGuideStep(
-                            context,
-                            2,
-                            'Or copy your Npub to share privately',
-                            textPrimary),
-                        _buildGuideStep(
-                            context,
-                            3,
-                            'Go to Contacts to search name or paste key',
-                            textPrimary),
-                        _buildGuideStep(
-                            context,
-                            4,
-                            'Add them to your verified contact list',
-                            textPrimary),
-                        _buildGuideStep(
-                            context,
-                            5,
-                            'Start chatting securely in Chats tab',
-                            textPrimary),
-                      ],
+                    ProfileMenuTile(
+                      icon: Remix.eye_fill,
+                      title: 'Recovery Phrase',
+                      onTap: () => _showMnemonicDialog(context),
                     ),
-                  ),
+                    ProfileMenuTile(
+                      icon: Remix.key_fill,
+                      title: 'Security Vault',
+                      onTap: () => _showBackupDialog(context),
+                    ),
+                    ProfileMenuTile(
+                      icon: Icons.swap_horiz_rounded,
+                      title: 'Key Converter',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (context) => const KeyConverterPage()),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 24),
-                Card(
-                  elevation: 0,
-                  color: cardColor,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: const BorderSide(color: borderColor, width: 0.5),
-                  ),
-                  child: ListTile(
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                    leading: const Icon(Icons.info_outline_rounded,
-                        color: textPrimary, size: 18),
-                    title: const Text('Version',
-                        style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                            color: textPrimary)),
-                    trailing: Text(_appVersion,
-                        style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                            color: textSecondary)),
-                  ),
+                const SizedBox(height: 12),
+                ProfileMenuCard(
+                  children: [
+                    ProfileMenuTile(
+                      icon: Icons.help_outline_rounded,
+                      title: 'How to chat',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (context) => const HowToChatPage()),
+                      ),
+                    ),
+                    ProfileMenuTile(
+                      icon: Icons.privacy_tip_outlined,
+                      title: 'Privacy Policy',
+                      onTap: () => _openPrivacyPolicy(context),
+                    ),
+                    ProfileMenuTile(
+                      icon: Icons.article_outlined,
+                      title: 'Licenses',
+                      onTap: _openLicenses,
+                    ),
+                    ProfileMenuTile(
+                      icon: Icons.info_outline_rounded,
+                      title: 'Version',
+                      value: _appVersion.isEmpty ? null : _appVersion,
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 20),
               ],

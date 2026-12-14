@@ -18,7 +18,7 @@ class PrivacyPolicySection {
 class PrivacyPolicyContent {
   PrivacyPolicyContent._();
 
-  static const String lastUpdated = 'November 2026';
+  static const String lastUpdated = 'December 2026';
 
   static const String intro =
       'Chatme is a decentralized messenger built on the Nostr protocol. '
@@ -30,7 +30,7 @@ class PrivacyPolicyContent {
     PrivacyPolicySection(
       title: 'Your Identity and Keys',
       paragraphs: [
-        'Your Chatme account is a Nostr keypair. You can create a 12-word '
+        'Your Chatme account is a Nostr keypair. You can create a 12 word '
             'recovery phrase or import an existing nsec, hex private key, or '
             'recovery phrase.',
         'Your private key and recovery phrase stay on your device in secure '
@@ -46,11 +46,11 @@ class PrivacyPolicyContent {
     PrivacyPolicySection(
       title: 'Messages',
       paragraphs: [
-        'Private messages are end-to-end encrypted with NIP-17 gift wraps '
+        'Private messages are end to end encrypted with NIP-17 gift wraps '
             'and NIP-44 encryption. Relays deliver encrypted events, but they '
             'cannot read your message content.',
-        'Reactions, read receipts, and call signaling are also sent inside '
-            'encrypted gift wraps.',
+        'Reactions, replies, read receipts, and call signaling are also sent '
+            'inside encrypted gift wraps.',
       ],
       bullets: [
         'Deleting a message removes it from your device. It does not remove '
@@ -62,11 +62,11 @@ class PrivacyPolicyContent {
     PrivacyPolicySection(
       title: 'Calls, Media, and Stories',
       paragraphs: [
-        'Voice call signaling is sent through encrypted Nostr gift wraps. '
-            'Call audio uses WebRTC with DTLS-SRTP encryption and is '
-            'peer-to-peer when possible. On restrictive networks, STUN/TURN '
-            'services may help connect the call and can see network metadata '
-            'such as your IP address.',
+        'Voice and video call signaling is sent through encrypted Nostr gift '
+            'wraps. Call audio and video use WebRTC with DTLS-SRTP encryption '
+            'and connect directly when possible. On restrictive networks, '
+            'STUN/TURN services may help connect the call and can see network '
+            'metadata such as your IP address.',
         'Photos, videos, and voice notes are encrypted on your device with a '
             'fresh AES-GCM key before upload to a Blossom file server. The '
             'decryption key travels inside the encrypted message, not to the '
@@ -77,18 +77,20 @@ class PrivacyPolicyContent {
         'Stories are a Chatme prototype. They are encrypted, sent to your '
             'saved Chatme contacts and your own account, and hidden locally '
             'after 24 hours. When someone views your story, their app may send '
-            'a best-effort encrypted view receipt to you so you can see who '
+            'a best effort encrypted view receipt to you so you can see who '
             'viewed it.',
       ],
       bullets: [
+        'Call history (including missed and ended calls) is stored on this '
+            'device so you can see it in the Calls tab.',
         'File servers can see encrypted files, size, upload time, and your '
             'IP address, but not the file content.',
         'Downloaded media stays decrypted on your device for app use. '
             'Deleting a message does not remove an already downloaded file.',
-        'Story deletion/retract is best effort. When you delete a story or '
+        'Story deletion or retract is best effort. When you delete a story or '
             'sign out, Chatme also asks the Blossom server to delete the '
-            'encrypted blob when possible. Offline devices, relays, or file '
-            'servers may still retain copies for a while, and older stories '
+            'encrypted file when possible. Offline devices, relays, or file '
+            'servers may still keep copies for a while, and older stories '
             'without a local upload key cannot be remotely deleted by this '
             'device.',
       ],
@@ -99,12 +101,12 @@ class PrivacyPolicyContent {
         'You can choose which relays and file servers Chatme connects to. '
             'Relays, file servers, and search relays can observe network '
             'metadata such as your IP address and connection timing.',
-        'Global ID is optional. If you claim a `username@chatme`, the Chatme '
-            'directory maps that username to your public key so others can '
-            'find you.',
+        'Global ID is optional. If you claim a username@chatme handle, the '
+            'Chatme directory maps that username to your public key so others '
+            'can find you.',
       ],
       bullets: [
-        'Your profile (name, picture, NIP-05/Global ID, bio/about) is public '
+        'Your profile (name, photo, NIP-05/Global ID, and bio) is public '
             'Nostr profile data when published to relays.',
         'Global search sends your search words to the selected search '
             'relays.',
@@ -116,7 +118,7 @@ class PrivacyPolicyContent {
       title: 'Notifications and Local Data',
       paragraphs: [
         'Chatme may use Android notifications and Firebase Cloud Messaging '
-            'for background delivery. The push pipeline should not receive your '
+            'for background delivery. The push system should not receive your '
             'private key or plaintext message content, but it can carry '
             'metadata such as public keys, event IDs, timing, and encrypted '
             'payload data.',
@@ -128,7 +130,7 @@ class PrivacyPolicyContent {
             'the linked page directly, and that website can see your IP '
             'address.',
         'Read receipts can be turned off in settings.',
-        'Gallery save for received media is optional.',
+        'Saving received photos to your gallery is off by default.',
       ],
     ),
     PrivacyPolicySection(
