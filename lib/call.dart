@@ -8,6 +8,7 @@ import 'package:proximity_sensor/proximity_sensor.dart';
 import 'call_manager.dart';
 import 'calls/call_media_type.dart';
 import 'calls/call_pip.dart';
+import 'calls/call_proximity.dart';
 import 'calls/call_signal_media.dart';
 import 'calls/video_call_view.dart';
 import 'core/theme/chatme_colors.dart';
@@ -59,7 +60,6 @@ class _CallScreenState extends State<CallScreen> {
   bool _isAcceptedByMe = false;
   bool _hasError = false;
   String? _errorMessage;
-  bool _isNearProximity = false;
 
   /// Latches "Call ended" while the route animates out, so a rapid
   /// `ending` -> `idle` teardown cannot flash "Calling" for a frame.
@@ -67,6 +67,9 @@ class _CallScreenState extends State<CallScreen> {
 
   Timer? _errorAutoCloseTimer;
   StreamSubscription<int>? _proximitySubscription;
+  Future<void> _proximityChain = Future<void>.value();
+  bool _proximityDisabled = false;
+  bool _proximityClosed = false;
 
   final List<String> _callbackIds = [];
   bool _isInitializing = false;
@@ -77,8 +80,6 @@ class _CallScreenState extends State<CallScreen> {
   /// system UI with the right icon brightness without looking up inherited
   /// widgets after deactivation.
   Brightness _themeBrightness = Brightness.dark;
-
-  bool _systemUiChanged = false;
 
   bool get _isVideoSession =>
       widget.mediaType.isVideo || _callManager.isVideoCall;
@@ -100,10 +101,10 @@ class _CallScreenState extends State<CallScreen> {
       'hasRemoteSdp': widget.remoteSdp != null && widget.remoteSdp!.isNotEmpty
     });
 
-    // Proximity blanking is a voice-call behaviour. A video call must keep the
+    // Proximity screen off is a voice-call behaviour. A video call must keep the
     // screen on, otherwise putting the phone to your ear hides the video.
     if (!widget.mediaType.isVideo) {
-      _initProximitySensor();
+      _syncProximity();
     } else {
       _callManager.remoteCameraOnNotifier.addListener(_onRemoteCameraChanged);
       _callManager.remoteVideoRevisionNotifier
@@ -163,31 +164,45 @@ class _CallScreenState extends State<CallScreen> {
     _callbackIds.add(_callManager.addStateChangeCallback(_onCallStateChanged));
   }
 
-  void _initProximitySensor() {
-    if (kIsWeb) return;
+  bool get _wantsProximityScreenOff =>
+      !_proximityClosed &&
+      !_proximityDisabled &&
+      shouldUseProximityScreenOff(
+        isWeb: kIsWeb,
+        isVideo: _isVideoSession,
+        speakerOn: _callManager.isSpeakerOn,
+      );
+
+  void _syncProximity() {
+    _proximityChain = _proximityChain.then((_) => _applyProximity());
+  }
+
+  Future<void> _applyProximity() async {
+    final bool want = _wantsProximityScreenOff;
+    if (want == (_proximitySubscription != null)) return;
     try {
-      _proximitySubscription = ProximitySensor.events.listen((int event) {
-        final bool isNear = event == 1;
-        // The sensor emits on every report, including repeats of the same
-        // value. Skipping those avoids a full-screen rebuild and a redundant
-        // SystemChrome call while a call is in progress.
-        if (isNear == _isNearProximity) return;
-        _isNearProximity = isNear;
-        _updateSystemUIMode();
-        if (mounted) setState(() {});
-      });
+      if (want) {
+        await ProximitySensor.setProximityScreenOff(true);
+        if (!_wantsProximityScreenOff) return;
+        _proximitySubscription =
+            ProximitySensor.events.listen((_) {}, onError: (Object _) {});
+      } else {
+        await _proximitySubscription?.cancel();
+        _proximitySubscription = null;
+        await ProximitySensor.setProximityScreenOff(false);
+      }
     } catch (e) {
       debugPrint('Proximity sensor not available: $e');
     }
   }
 
-  void _updateSystemUIMode() {
-    if (!kIsWeb) {
-      _systemUiChanged = true;
-      SystemChrome.setEnabledSystemUIMode(
-        _isNearProximity ? SystemUiMode.leanBack : SystemUiMode.edgeToEdge,
-      );
-    }
+  void _stopProximity() {
+    _proximityClosed = true;
+    final subscription = _proximitySubscription;
+    _proximitySubscription = null;
+    if (subscription == null) return;
+    unawaited(subscription.cancel());
+    unawaited(ProximitySensor.setProximityScreenOff(false).catchError((_) {}));
   }
 
   void _startMissedCallTimeout() {
@@ -361,9 +376,8 @@ class _CallScreenState extends State<CallScreen> {
       }
 
       if (resolvedMediaType.isVideo && !widget.mediaType.isVideo) {
-        _proximitySubscription?.cancel();
-        _proximitySubscription = null;
-        _isNearProximity = false;
+        _proximityDisabled = true;
+        _syncProximity();
         _callManager.remoteCameraOnNotifier.removeListener(_onRemoteCameraChanged);
         _callManager.remoteCameraOnNotifier.addListener(_onRemoteCameraChanged);
         _callManager.remoteVideoRevisionNotifier
@@ -547,6 +561,7 @@ class _CallScreenState extends State<CallScreen> {
       _hasError = hasError;
       _callEnded = trackCallEnded(ended: _callEnded, state: state);
     });
+    _syncProximity();
 
     if (state == CallState.ending || state == CallState.idle) {
       _logCallEvent('closing_screen_due_to_terminal_state');
@@ -591,8 +606,7 @@ class _CallScreenState extends State<CallScreen> {
 
   void _cleanupResources() {
     _cancelAllTimers();
-    _proximitySubscription?.cancel();
-    _proximitySubscription = null;
+    _stopProximity();
     _callManager.remoteCameraOnNotifier.removeListener(_onRemoteCameraChanged);
     _callManager.remoteVideoRevisionNotifier
         .removeListener(_onRemoteCameraChanged);
@@ -606,12 +620,6 @@ class _CallScreenState extends State<CallScreen> {
     _isEndingCall = false;
 
     if (!kIsWeb) {
-      if (_systemUiChanged) {
-        SystemChrome.setEnabledSystemUIMode(
-          SystemUiMode.edgeToEdge,
-        );
-      }
-
       final Brightness iconBrightness = _themeBrightness == Brightness.dark
           ? Brightness.light
           : Brightness.dark;
@@ -702,12 +710,6 @@ class _CallScreenState extends State<CallScreen> {
                       ],
                     ),
                   ),
-                  if (_isNearProximity && !kIsWeb && !_isVideoSession)
-                    Positioned.fill(
-                      child: Container(
-                        color: ChatmeColors.backgroundPrimary,
-                      ),
-                    ),
                 ],
               ),
       ),
@@ -956,6 +958,7 @@ class _CallScreenState extends State<CallScreen> {
 
   Future<void> _toggleSpeaker() async {
     await _callManager.toggleSpeaker();
+    _syncProximity();
     if (mounted) setState(() {});
   }
 }
