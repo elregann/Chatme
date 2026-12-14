@@ -335,10 +335,29 @@ class ChatManager {
         // ID: resolve it through the alias index first, otherwise it would be
         // stored under a *second* key and appear as a duplicate bubble (the
         // FCM handoff path has no isMessageExists pre-check).
-        final key = message.localId.isNotEmpty
+        // Restored own history is already reconciled; skipping the lookup
+        // keeps a restore from scanning the chat once per own message.
+        final bool isSelfEcho = message.localId.isEmpty &&
+            message.senderPubkey == AppSettings.instance.myPubkey &&
+            !SyncGate.isHistory(message.timestamp);
+
+        var key = message.localId.isNotEmpty
             ? messageStorageKeyFor(effective)
             : _storageKeyForId(message.id, chatKey);
-        final existing = _messagesBox.get(key);
+        var existing = _messagesBox.get(key);
+
+        // The echo can beat the ID swap. Adopt the unreconciled `temp_` row in
+        // place instead of writing a second key.
+        ChatMessage? adopted;
+        if (existing == null && isSelfEcho) {
+          adopted = _findUnreconciledLocalRow(message, chatKey);
+          if (adopted != null) {
+            key = adopted.localId.isNotEmpty
+                ? messageStorageKeyFor(adopted)
+                : messageStorageKey(chatKey, adopted.id);
+            existing = adopted;
+          }
+        }
 
         if (existing != null) {
           final String finalStatus =
@@ -349,6 +368,14 @@ class ChatManager {
           await _messagesBox.put(
             key,
             existing.copyWith(
+              id: adopted != null ? message.id : existing.id,
+              // A legacy row has no localId; freeze its old key suffix so the
+              // canonical ID stays resolvable while the row keeps its key.
+              localId: adopted != null
+                  ? (adopted.localId.isNotEmpty ? adopted.localId : adopted.id)
+                  : (message.localId.isNotEmpty
+                      ? message.localId
+                      : existing.localId),
               status: finalStatus,
               replyToContent: message.replyToContent?.isNotEmpty == true
                   ? message.replyToContent
@@ -359,8 +386,7 @@ class ChatManager {
               content: message.content.isNotEmpty
                   ? message.content
                   : existing.content,
-              // The id is immutable: a duplicate/replayed event must not move
-              // the bubble backwards in the chat list.
+              // A replayed event must not move the bubble in the chat list.
               timestamp: existing.timestamp,
               reactions: message.reactions.isNotEmpty
                   ? message.reactions
@@ -368,9 +394,6 @@ class ChatManager {
               giftWrapId: message.giftWrapId.isNotEmpty
                   ? message.giftWrapId
                   : existing.giftWrapId,
-              localId: message.localId.isNotEmpty
-                  ? message.localId
-                  : existing.localId,
             ),
           );
         } else {
@@ -397,6 +420,33 @@ class ChatManager {
       }
     });
     return wasNew;
+  }
+
+  /// Finds the local optimistic row a self-wrap echo belongs to when the alias
+  /// index has not linked the two yet (same receiver, second, text and reply).
+  ChatMessage? _findUnreconciledLocalRow(ChatMessage echo, String chatKey) {
+    try {
+      final myPubkey = AppSettings.instance.myPubkey;
+      final int echoSecond = echo.timestamp ~/ 1000;
+      for (final m in messagesForChatSync(chatKey)) {
+        if (m.senderPubkey != myPubkey) continue;
+        if (m.receiverPubkey != echo.receiverPubkey) continue;
+        if (m.timestamp ~/ 1000 != echoSecond) continue;
+        if (m.plaintext != echo.plaintext) continue;
+        if ((m.replyToId ?? '') != (echo.replyToId ?? '')) continue;
+
+        // A local send before the ID swap: localId still equals the temp id.
+        // Legacy rows have no localId and only count while still pending.
+        final bool unreconciled = m.localId.isNotEmpty
+            ? m.localId == m.id
+            : (m.status == 'sending' ||
+                m.status == 'pending' ||
+                m.status == 'error');
+        if (!unreconciled) continue;
+        return m;
+      }
+    } catch (_) {}
+    return null;
   }
 
   /// Persists a locally generated call bubble and returns its chat key only
@@ -783,9 +833,12 @@ class ChatManager {
         final current = _messagesBox.get(oldKey);
         if (current == null) return;
 
+        // Monotonic: an echo adopted before this reconcile can already have
+        // marked the bubble `sent`, and a retry must not spin it back to
+        // `sending`. A failed send still falls back via markMessagePending().
         final String finalStatus =
-            (current.status == 'read' && (status == 'sent' || status == 'pending' || status == 'sending'))
-                ? 'read'
+            _getStatusWeight(current.status) > _getStatusWeight(status)
+                ? current.status
                 : status;
 
         // The first time a local/legacy row is reconciled, freeze its old key

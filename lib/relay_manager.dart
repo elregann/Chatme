@@ -1810,10 +1810,17 @@ class RelayManager {
       final wrappedSelf = wrappedList[1];
 
       for (final entry in _connections.entries) {
-        if (_connectionStatus[entry.key] == true) {
+        if (_connectionStatus[entry.key] != true) continue;
+        try {
           entry.value.sink
               .add(jsonEncode(["EVENT", wrappedRecipient.giftWrap]));
           entry.value.sink.add(jsonEncode(["EVENT", wrappedSelf.giftWrap]));
+        } catch (e) {
+          // One dead socket must not abort the send after another relay has
+          // already accepted the event: that skipped the ID swap and left the
+          // local row stuck on its temp id.
+          DebugLogger.log('[NIP-17] Publish to ${entry.key} failed | $e',
+              type: 'ERROR');
         }
       }
 
