@@ -71,6 +71,9 @@ class HowToChatContent {
             'story.',
         'Share a photo or video with your saved Chatme contacts. Stories are '
             'encrypted and hidden from the app after 24 hours.',
+        'Stories only work between people who have saved each other. If a '
+            'friend has not saved you yet, you will not see their stories and '
+            'they will not see yours.',
         'Open your story to see who viewed it. View receipts are best effort.',
       ],
     ),
