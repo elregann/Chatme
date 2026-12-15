@@ -59,6 +59,11 @@ const double _composerInnerRadius = _composerBarRadius - _composerBarInset;
 const double _composerSendSize = 42.0;
 const double _listSidePadding = 8.0;
 const double _listEdgeGap = 8.0;
+const double _floatingHeaderHeight = 54.0;
+const double _floatingHeaderTopGap = 2.0;
+const double _floatingHeaderBottomGap = 8.0;
+const double _floatingHeaderHorizontal = 6.0;
+const double _floatingHeaderItemGap = 6.0;
 
 class ChatDetailScreen extends StatefulWidget {
   final Contact contact;
@@ -1603,116 +1608,17 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     final chatKey = ChatManager.instance.getChatKey(AppSettings.instance.myPubkey, widget.contact.pubkey);
     _bindChatMessagesListenable(chatKey);
 
-    const headerColor = ChatmeColors.surfaceBase;
+    const headerColor = ChatmeColors.surfaceRaised;
     const headerTextColor = ChatmeColors.textPrimary;
     const accentColor = ChatmeColors.accentPrimary;
+    final topOverlayInset = MediaQuery.paddingOf(context).top +
+        _floatingHeaderTopGap +
+        _floatingHeaderHeight +
+        _floatingHeaderBottomGap;
 
     return Scaffold(
       backgroundColor: ChatmeColors.backgroundPrimary,
       resizeToAvoidBottomInset: false,
-      appBar: AppBar(
-        backgroundColor: headerColor,
-        scrolledUnderElevation: 0,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(
-            Icons.arrow_back_ios_rounded,
-            color: headerTextColor,
-            size: 18,
-          ),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: GestureDetector(
-          onTap: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => ContactProfilePage(
-                  contact: widget.contact,
-                  relayManager: widget.relayManager,
-                ),
-              ),
-            );
-          },
-          child: Row(
-            children: [
-              UserAvatar(
-                pubkey: widget.contact.pubkey,
-                name: displayName,
-                radius: 20,
-                relayManager: widget.relayManager,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  displayName,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
-                    color: headerTextColor,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-        ),
-        titleSpacing: 0,
-        actions: [
-          IconButton(
-            icon: Transform.scale(
-              scale: 30 / 24,
-              child: const Icon(
-                Icons.videocam_outlined,
-                color: headerTextColor,
-              ),
-            ),
-            onPressed: () {
-              final String pubkey = widget.contact.pubkey;
-              final int colorValue =
-                  int.tryParse(pubkey.substring(0, 8), radix: 16) ??
-                      0xFF000000;
-              final Color warnaKontak = Color(colorValue | 0xFF000000);
-              final currentContext = context;
-
-              Future.delayed(Duration.zero, () {
-                if (currentContext.mounted) {
-                  CallManager.instance.startCallFlow(
-                    context: currentContext,
-                    peerName: displayName,
-                    peerPubkey: pubkey,
-                    relay: widget.relayManager,
-                    peerColor: warnaKontak,
-                    mediaType: CallMediaType.video,
-                  );
-                }
-              });
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.phone_outlined, color: headerTextColor),
-            onPressed: () {
-              final String pubkey = widget.contact.pubkey;
-              final int colorValue = int.tryParse(pubkey.substring(0, 8), radix: 16) ?? 0xFF000000;
-              final Color warnaKontak = Color(colorValue | 0xFF000000);
-              final currentContext = context;
-
-              Future.delayed(Duration.zero, () {
-                if (currentContext.mounted) {
-                  CallManager.instance.startCallFlow(
-                    context: currentContext,
-                    peerName: displayName,
-                    peerPubkey: pubkey,
-                    relay: widget.relayManager,
-                    peerColor: warnaKontak,
-                  );
-                }
-              });
-            },
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
       body: LayoutBuilder(
         builder: (context, constraints) {
           return PopScope(
@@ -1748,20 +1654,6 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
                   children: [
                     Column(
                       children: [
-                        ValueListenableBuilder<CallState>(
-                          valueListenable: CallManager.instance.callStateNotifier,
-                          builder: (context, callState, _) {
-                            if (callState == CallState.idle ||
-                                callState == CallState.ending ||
-                                callState == CallState.error) {
-                              return const SizedBox.shrink();
-                            }
-                            return Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                              child: CallFloatingBar(relay: widget.relayManager),
-                            );
-                          },
-                        ),
                         Expanded(
                           child: ChatComposerLayout(
                             composer: KeyedSubtree(
@@ -1820,7 +1712,10 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
 
                                           if (_cachedMessages.isEmpty) {
                                             return _lastChatListWidget = Padding(
-                                              padding: EdgeInsets.only(bottom: bottomInset),
+                                              padding: EdgeInsets.only(
+                                                top: topOverlayInset,
+                                                bottom: bottomInset,
+                                              ),
                                               child: _buildEmptyState(),
                                             );
                                           }
@@ -1843,14 +1738,13 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
                                                   itemCount: _cachedMessages.length,
                                                   reverse: true,
                                                   physics: const ClampingScrollPhysics(),
-                                                  // The list now runs to the bottom of the
-                                                  // screen. The newest item carries the dock
-                                                  // height as a trailing spacer so the newest
-                                                  // bubble keeps its old position while older
-                                                  // messages can scroll behind the composer.
-                                                  padding: const EdgeInsets.fromLTRB(
+                                                  // The list runs to the top/bottom edges so
+                                                  // messages pass behind the floating header and
+                                                  // composer. Top inset keeps the oldest visible
+                                                  // message clear of the header on first layout.
+                                                  padding: EdgeInsets.fromLTRB(
                                                     _listSidePadding,
-                                                    _listEdgeGap,
+                                                    _listEdgeGap + topOverlayInset,
                                                     _listSidePadding,
                                                     0,
                                                   ),
@@ -1910,7 +1804,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
                                                 duration: const Duration(milliseconds: 200),
                                                 opacity: _showFloatingDate ? 1.0 : 0.0,
                                                 child: Container(
-                                                  margin: const EdgeInsets.only(top: 12),
+                                                  margin: EdgeInsets.only(top: topOverlayInset + 4),
                                                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                                                   decoration: BoxDecoration(
                                                     color: ChatmeColors.surfaceOverlay,
@@ -2003,6 +1897,16 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
                         ),
                       ],
                     ),
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: _buildFloatingHeader(
+                        displayName: displayName,
+                        headerColor: headerColor,
+                        headerTextColor: headerTextColor,
+                      ),
+                    ),
                     if (sheetVisible)
                       Positioned(
                         left: 0,
@@ -2019,6 +1923,227 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
         },
       ),
     );
+  }
+
+  Widget _buildFloatingHeader({
+    required String displayName,
+    required Color headerColor,
+    required Color headerTextColor,
+  }) {
+    final top = MediaQuery.paddingOf(context).top + _floatingHeaderTopGap;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        _floatingHeaderHorizontal,
+        top,
+        _floatingHeaderHorizontal,
+        0,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: _floatingHeaderHeight,
+            child: Row(
+              children: [
+                _buildHeaderCircleButton(
+                  key: const ValueKey('chat-header-back'),
+                  color: headerColor,
+                  onTap: () => Navigator.pop(context),
+                  child: Icon(
+                    Icons.arrow_back_ios_rounded,
+                    color: headerTextColor,
+                    size: 21,
+                  ),
+                ),
+                const SizedBox(width: _floatingHeaderItemGap),
+                Expanded(
+                  child: _buildHeaderCapsule(
+                    key: const ValueKey('chat-header-profile'),
+                    color: headerColor,
+                    onTap: _openContactProfile,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Row(
+                      children: [
+                        UserAvatar(
+                          pubkey: widget.contact.pubkey,
+                          name: displayName,
+                          radius: 22,
+                          relayManager: widget.relayManager,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: headerTextColor,
+                              height: 1.2,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: _floatingHeaderItemGap),
+                _buildHeaderCapsule(
+                  key: const ValueKey('chat-header-calls'),
+                  color: headerColor,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _buildHeaderAction(
+                        key: const ValueKey('chat-header-video-call'),
+                        onTap: () => _startCall(mediaType: CallMediaType.video),
+                        child: Icon(
+                          Icons.videocam_outlined,
+                          color: headerTextColor,
+                          size: 28,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      _buildHeaderAction(
+                        key: const ValueKey('chat-header-voice-call'),
+                        onTap: () => _startCall(),
+                        child: Icon(
+                          Icons.phone_outlined,
+                          color: headerTextColor,
+                          size: 25,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          ValueListenableBuilder<CallState>(
+            valueListenable: CallManager.instance.callStateNotifier,
+            builder: (context, callState, _) {
+              if (callState == CallState.idle ||
+                  callState == CallState.ending ||
+                  callState == CallState.error) {
+                return const SizedBox.shrink();
+              }
+              return Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: CallFloatingBar(relay: widget.relayManager),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeaderCircleButton({
+    required Key key,
+    required Color color,
+    required VoidCallback onTap,
+    required Widget child,
+  }) {
+    return Material(
+      key: key,
+      color: color,
+      shape: const CircleBorder(),
+      elevation: 1.5,
+      shadowColor: Colors.black45,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: SizedBox(
+          width: _floatingHeaderHeight,
+          height: _floatingHeaderHeight,
+          child: Center(child: child),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeaderCapsule({
+    Key? key,
+    required Color color,
+    required Widget child,
+    EdgeInsetsGeometry padding = EdgeInsets.zero,
+    VoidCallback? onTap,
+  }) {
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(_floatingHeaderHeight / 2),
+    );
+    final content = Padding(padding: padding, child: child);
+    return Material(
+      key: key,
+      color: color,
+      shape: shape,
+      elevation: 1.5,
+      shadowColor: Colors.black45,
+      clipBehavior: Clip.antiAlias,
+      child: onTap == null
+          ? SizedBox(height: _floatingHeaderHeight, child: content)
+          : InkWell(
+              onTap: onTap,
+              customBorder: shape,
+              child: SizedBox(height: _floatingHeaderHeight, child: content),
+            ),
+    );
+  }
+
+  Widget _buildHeaderAction({
+    required Key key,
+    required VoidCallback onTap,
+    required Widget child,
+  }) {
+    return InkWell(
+      key: key,
+      onTap: onTap,
+      customBorder: const CircleBorder(),
+      child: SizedBox(
+        width: 44,
+        height: 44,
+        child: Center(child: child),
+      ),
+    );
+  }
+
+  void _openContactProfile() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ContactProfilePage(
+          contact: widget.contact,
+          relayManager: widget.relayManager,
+        ),
+      ),
+    );
+  }
+
+  void _startCall({CallMediaType mediaType = CallMediaType.voice}) {
+    final String pubkey = widget.contact.pubkey;
+    final int colorValue =
+        int.tryParse(pubkey.substring(0, 8), radix: 16) ?? 0xFF000000;
+    final Color warnaKontak = Color(colorValue | 0xFF000000);
+    final currentContext = context;
+    final displayName =
+        AppSettings.getContactDisplayName(widget.contact);
+
+    Future.delayed(Duration.zero, () {
+      if (currentContext.mounted) {
+        CallManager.instance.startCallFlow(
+          context: currentContext,
+          peerName: displayName,
+          peerPubkey: pubkey,
+          relay: widget.relayManager,
+          peerColor: warnaKontak,
+          mediaType: mediaType,
+        );
+      }
+    });
   }
 
   Widget _buildDateDivider(String label) {

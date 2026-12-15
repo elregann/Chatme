@@ -9,22 +9,25 @@ void main() {
     source = File('lib/room_chat.dart').readAsStringSync();
   });
 
-  test('the video call icon is scaled without growing its button', () {
-    expect(
-      RegExp(
-        r'Transform\.scale\(\s*scale: 30 / 24,\s*child: const Icon\(\s*Icons\.videocam_outlined,\s*color: headerTextColor,\s*\)',
-      ).hasMatch(source),
-      isTrue,
-    );
-    expect(source.contains('size: 30'), isFalse);
+  test('chat room uses a floating header instead of an app bar', () {
+    expect(source.contains('appBar: AppBar('), isFalse);
+    expect(source.contains("ValueKey('chat-header-back')"), isTrue);
+    expect(source.contains("ValueKey('chat-header-profile')"), isTrue);
+    expect(source.contains("ValueKey('chat-header-calls')"), isTrue);
   });
 
-  test('the header actions leave a gap after the last icon', () {
-    expect(
-      RegExp(
-        r'Icons\.phone_outlined[\s\S]*?const SizedBox\(width: 8\),\s*\],\s*\),\s*body: LayoutBuilder',
-      ).hasMatch(source),
-      isTrue,
-    );
+  test('floating header keeps profile tap and separate call actions', () {
+    // Profile capsule opens contact profile.
+    expect(source.contains('ContactProfilePage('), isTrue);
+
+    // Both call actions remain separate inside the calls capsule.
+    expect(source.contains("ValueKey('chat-header-video-call')"), isTrue);
+    expect(source.contains("ValueKey('chat-header-voice-call')"), isTrue);
+    expect(source.contains('mediaType: CallMediaType.video'), isTrue);
+  });
+
+  test('message list reserves top space for the floating header', () {
+    expect(source.contains('final topOverlayInset ='), isTrue);
+    expect(source.contains('_listEdgeGap + topOverlayInset'), isTrue);
   });
 }
