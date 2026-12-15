@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/theme/chatme_colors.dart';
 import '../widgets/chatme_bottom_sheet_shell.dart';
 import '../widgets/chatme_menu.dart';
 
@@ -133,7 +134,11 @@ class _StoryViewersPanelState extends State<StoryViewersPanel> {
                 ],
               ),
             ),
-            const Divider(height: 0.5, thickness: 0.5, color: Colors.white12),
+            const Divider(
+              height: 0.5,
+              thickness: 0.5,
+              color: ChatmeColors.dividerSubtle,
+            ),
             Flexible(
               child: widget.viewers.isEmpty
                   ? const Padding(

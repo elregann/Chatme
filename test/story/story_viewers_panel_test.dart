@@ -1,3 +1,4 @@
+import 'package:chatme/core/theme/chatme_colors.dart';
 import 'package:chatme/story/story_viewers_panel.dart';
 import 'package:chatme/widgets/chatme_menu.dart';
 import 'package:flutter/material.dart';
@@ -66,6 +67,17 @@ void main() {
       expect(find.text('Viewed by 5'), findsOneWidget);
       expect(find.text('5 views'), findsNothing);
       expect(find.byIcon(Icons.more_vert), findsOneWidget);
+    });
+
+    testWidgets('the divider uses the shared subtle divider color',
+        (tester) async {
+      await tester.pumpWidget(_host(viewCount: 1));
+
+      await tester.tap(find.text('1 views'));
+      await tester.pump();
+
+      final divider = tester.widget<Divider>(find.byType(Divider));
+      expect(divider.color, ChatmeColors.dividerSubtle);
     });
 
     testWidgets('tap outside closes panel and shows pill again',
