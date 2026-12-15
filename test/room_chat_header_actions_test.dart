@@ -30,4 +30,18 @@ void main() {
     expect(source.contains('final topOverlayInset ='), isTrue);
     expect(source.contains('_listEdgeGap + topOverlayInset'), isTrue);
   });
+
+  test('top and bottom scrims use the shared alpha and ignore pointers', () {
+    expect(source.contains('const int _chatScrimAlpha = 180;'), isTrue);
+    expect(
+      RegExp(r"IgnorePointer\(\s*child: DecoratedBox\(\s*key: const ValueKey\('chat-top-scrim'\)")
+          .hasMatch(source),
+      isTrue,
+    );
+    expect(
+      RegExp(r"IgnorePointer\(\s*child: DecoratedBox\(\s*key: const ValueKey\('chat-bottom-scrim'\)")
+          .hasMatch(source),
+      isTrue,
+    );
+  });
 }

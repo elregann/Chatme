@@ -242,6 +242,74 @@ void main() {
 
     expect(emptyText.bottom, lessThan(composer.top));
   });
+
+  LinearGradient scrimGradient(WidgetTester tester, ValueKey<String> key) {
+    final box = tester.widget<DecoratedBox>(find.byKey(key));
+    return (box.decoration as BoxDecoration).gradient! as LinearGradient;
+  }
+
+  testWidgets('a dark scrim sits behind the floating header and ignores taps',
+      (tester) async {
+    await openRoom(tester);
+
+    const topScrimKey = ValueKey<String>('chat-top-scrim');
+    final scrim = tester.getRect(find.byKey(topScrimKey));
+    final list = tester.getRect(find.byKey(listKey));
+
+    expect(scrim.top, 0);
+    expect(scrim.width, list.width);
+    expect(scrim.height, closeTo(2 + 54 + 8, 0.5));
+    expect(
+      find.ancestor(
+        of: find.byKey(topScrimKey),
+        matching: find.byType(IgnorePointer),
+      ),
+      findsWidgets,
+    );
+
+    final gradient = scrimGradient(tester, topScrimKey);
+    expect(gradient.colors.first.a, closeTo(180 / 255, 0.01));
+    expect(gradient.colors.last.a, 0);
+  });
+
+  testWidgets('a dark scrim covers the composer and the space under it',
+      (tester) async {
+    await openRoom(tester);
+
+    tester.view.viewInsets = FakeViewPadding(
+      bottom: 300 * tester.view.devicePixelRatio,
+    );
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    const scrimKey = ValueKey<String>('chat-bottom-scrim');
+    const fillKey = ValueKey<String>('chat-bottom-scrim-fill');
+    final dock = tester.getRect(find.byKey(composerKey));
+    final scrim = tester.getRect(find.byKey(scrimKey));
+    final fill = tester.getRect(find.byKey(fillKey));
+
+    expect(fill.bottom, closeTo(dock.bottom, 0.5));
+    expect(fill.height, closeTo(300, 1));
+    expect(scrim.bottom, closeTo(fill.top, 0.5));
+    expect(scrim.top, lessThan(dock.top));
+    expect(
+      find.ancestor(
+        of: find.byKey(scrimKey),
+        matching: find.byType(IgnorePointer),
+      ),
+      findsWidgets,
+    );
+
+    final gradient = scrimGradient(tester, scrimKey);
+    expect(gradient.colors.first.a, 0);
+    expect(gradient.colors.last.a, closeTo(180 / 255, 0.01));
+    expect(
+      tester.widget<ColoredBox>(find.byKey(fillKey)).color.a,
+      closeTo(180 / 255, 0.01),
+    );
+  });
 }
 
 class _SilentNotifications extends FlutterLocalNotificationsPlatform {

@@ -64,6 +64,8 @@ const double _floatingHeaderTopGap = 2.0;
 const double _floatingHeaderBottomGap = 8.0;
 const double _floatingHeaderHorizontal = 6.0;
 const double _floatingHeaderItemGap = 6.0;
+const int _chatScrimAlpha = 180;
+const double _composerScrimFade = 24.0;
 
 class ChatDetailScreen extends StatefulWidget {
   final Contact contact;
@@ -1800,6 +1802,27 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
                                                   },
                                                 ),
                                               ),
+                                              Positioned(
+                                                top: 0,
+                                                left: 0,
+                                                right: 0,
+                                                height: topOverlayInset,
+                                                child: IgnorePointer(
+                                                  child: DecoratedBox(
+                                                    key: const ValueKey('chat-top-scrim'),
+                                                    decoration: BoxDecoration(
+                                                      gradient: LinearGradient(
+                                                        begin: Alignment.topCenter,
+                                                        end: Alignment.bottomCenter,
+                                                        colors: [
+                                                          Colors.black.withAlpha(_chatScrimAlpha),
+                                                          Colors.black.withAlpha(0),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
                                               AnimatedOpacity(
                                                 duration: const Duration(milliseconds: 200),
                                                 opacity: _showFloatingDate ? 1.0 : 0.0,
@@ -2225,8 +2248,37 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            composer,
-            SizedBox(
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned(
+                  top: -_composerScrimFade,
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      key: const ValueKey('chat-bottom-scrim'),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.black.withAlpha(0),
+                            Colors.black.withAlpha(_chatScrimAlpha),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                composer,
+              ],
+            ),
+            ColoredBox(
+              key: const ValueKey('chat-bottom-scrim-fill'),
+              color: Colors.black.withAlpha(_chatScrimAlpha),
+              child: SizedBox(
               height: reserved,
               child: sheetActive
                   ? const ColoredBox(color: ChatmeColors.surfaceRaised)
@@ -2271,6 +2323,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
                                 ),
                               ],
                             ),
+            ),
             ),
           ],
         );
