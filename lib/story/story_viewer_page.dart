@@ -36,6 +36,11 @@ void openStoryAuthorChat(
 }
 
 class StoryViewerPage extends StatefulWidget {
+  @visibleForTesting
+  static const Key topScrimKey = Key('story-top-scrim');
+  @visibleForTesting
+  static const Key bottomScrimKey = Key('story-bottom-scrim');
+
   final RelayManager relayManager;
   final String initialAuthorPubkey;
 
@@ -384,110 +389,160 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
               right: 0,
               child: Stack(
                 children: [
-                  AppBar(
-                    backgroundColor: Colors.transparent,
-                    surfaceTintColor: Colors.transparent,
-                    elevation: 0,
-                    scrolledUnderElevation: 0,
-                    automaticallyImplyLeading: false,
-                    leading: IconButton(
-                      icon: const Icon(
-                        Icons.arrow_back_ios_rounded,
-                        color: Colors.white,
-                        size: 18,
-                      ),
-                      onPressed: _closeViewer,
-                    ),
-                    titleSpacing: 0,
-                    title: Row(
-                      children: [
-                        UserAvatar(
-                          pubkey: story.authorPubkey,
-                          name: displayName,
-                          radius: 17,
-                          relayManager: widget.relayManager,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                headerName,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              if (timeLabel.isNotEmpty) ...[
-                                const SizedBox(height: 2),
-                                Text(
-                                  timeLabel,
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 11,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        key: StoryViewerPage.topScrimKey,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.black.withAlpha(170),
+                              Colors.black.withAlpha(0),
                             ],
                           ),
                         ),
-                      ],
+                      ),
                     ),
-                    actions: [
-                      StoryMoreMenu(
-                        canDelete: isMine,
-                        onDelete: _deleteCurrentStory,
-                        onMessage: () => openStoryAuthorChat(
-                          context,
-                          authorPubkey: story.authorPubkey,
-                          displayName: displayName,
-                          relayManager: widget.relayManager,
-                        ),
-                        onMenuOpened: _pausePlayback,
-                        onMenuDismissed: _resumePlayback,
-                      ),
-                    ],
                   ),
-                  Positioned(
-                    top: 2,
-                    left: 10,
-                    right: 10,
-                    child: AbsorbPointer(
-                      child: ValueListenableBuilder<double>(
-                        valueListenable: _progress,
-                        builder: (context, value, _) => _buildProgressBars(
-                          stories.length,
-                          index,
-                          value,
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 24),
+                    child: Stack(
+                      children: [
+                        AppBar(
+                          backgroundColor: Colors.transparent,
+                          surfaceTintColor: Colors.transparent,
+                          elevation: 0,
+                          scrolledUnderElevation: 0,
+                          automaticallyImplyLeading: false,
+                          leading: IconButton(
+                            icon: const Icon(
+                              Icons.arrow_back_ios_rounded,
+                              color: Colors.white,
+                              size: 18,
+                            ),
+                            onPressed: _closeViewer,
+                          ),
+                          titleSpacing: 0,
+                          title: Row(
+                            children: [
+                              UserAvatar(
+                                pubkey: story.authorPubkey,
+                                name: displayName,
+                                radius: 17,
+                                relayManager: widget.relayManager,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      headerName,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    if (timeLabel.isNotEmpty) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        timeLabel,
+                                        style: const TextStyle(
+                                          color: Colors.white70,
+                                          fontSize: 11,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          actions: [
+                            StoryMoreMenu(
+                              canDelete: isMine,
+                              onDelete: _deleteCurrentStory,
+                              onMessage: () => openStoryAuthorChat(
+                                context,
+                                authorPubkey: story.authorPubkey,
+                                displayName: displayName,
+                                relayManager: widget.relayManager,
+                              ),
+                              onMenuOpened: _pausePlayback,
+                              onMenuDismissed: _resumePlayback,
+                            ),
+                          ],
                         ),
-                      ),
+                        Positioned(
+                          top: 2,
+                          left: 10,
+                          right: 10,
+                          child: AbsorbPointer(
+                            child: ValueListenableBuilder<double>(
+                              valueListenable: _progress,
+                              builder: (context, value, _) => _buildProgressBars(
+                                stories.length,
+                                index,
+                                value,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
             Positioned(
-              left: 16,
-              right: 16,
-              bottom: 24,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Stack(
+                fit: StackFit.passthrough,
                 children: [
                   if (story.caption.isNotEmpty && !_viewersOpen)
-                    Padding(
-                      padding: EdgeInsets.only(bottom: isMine ? 12 : 0),
-                      child: Text(
-                        story.caption,
-                        style: const TextStyle(color: Colors.white, fontSize: 15),
-                        textAlign: TextAlign.center,
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          key: StoryViewerPage.bottomScrimKey,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.black.withAlpha(0),
+                                Colors.black.withAlpha(170),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  if (isMine) const SizedBox(height: 48),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 40, 16, 24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (story.caption.isNotEmpty && !_viewersOpen)
+                          Padding(
+                            padding: EdgeInsets.only(bottom: isMine ? 12 : 0),
+                            child: Text(
+                              story.caption,
+                              style: const TextStyle(color: Colors.white, fontSize: 15),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        if (isMine) const SizedBox(height: 48),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),
