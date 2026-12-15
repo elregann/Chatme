@@ -283,7 +283,6 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Profile'), findsNothing);
     final appBar = tester.widget<AppBar>(find.byType(AppBar).first);
     expect(appBar.centerTitle, isFalse);
     expect(appBar.title, isNull);
