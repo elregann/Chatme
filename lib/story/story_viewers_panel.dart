@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/chatme_bottom_sheet_shell.dart';
 import '../widgets/chatme_menu.dart';
 
 class StoryViewerEntry {
@@ -64,10 +65,7 @@ class _StoryViewersPanelState extends State<StoryViewersPanel> {
         ),
         Align(
           alignment: Alignment.bottomCenter,
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 24),
-            child: _buildPanel(),
-          ),
+          child: _buildPanel(),
         ),
       ],
     );
@@ -96,20 +94,16 @@ class _StoryViewersPanelState extends State<StoryViewersPanel> {
   }
 
   Widget _buildPanel() {
-    return SizedBox(
-      width: 320,
-      child: Container(
-        width: double.infinity,
-        constraints: const BoxConstraints(maxHeight: 320),
-        decoration: BoxDecoration(
-          color: ChatmeMenu.darkColor,
-          borderRadius: BorderRadius.circular(ChatmeMenu.radius),
-        ),
+    return ChatmeSheetShell(
+      constraints: const BoxConstraints(maxHeight: 320),
+      child: SafeArea(
+        top: false,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            const ChatmeSheetHandle(),
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 10, 4, 6),
+              padding: const EdgeInsets.fromLTRB(18, 0, 4, 8),
               child: Row(
                 children: [
                   Expanded(
@@ -117,8 +111,9 @@ class _StoryViewersPanelState extends State<StoryViewersPanel> {
                       'Viewed by ${widget.viewCount}',
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.2,
                       ),
                     ),
                   ),
@@ -131,10 +126,14 @@ class _StoryViewersPanelState extends State<StoryViewersPanel> {
                     ],
                     onSelected: (_) => widget.onDelete(),
                   ),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 10),
+                    child: ChatmeSheetCloseButton(onTap: () => _setOpen(false)),
+                  ),
                 ],
               ),
             ),
-            const Divider(height: 1, color: Colors.white12),
+            const Divider(height: 0.5, thickness: 0.5, color: Colors.white12),
             Flexible(
               child: widget.viewers.isEmpty
                   ? const Padding(

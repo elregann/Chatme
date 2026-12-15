@@ -49,7 +49,9 @@ void main() {
 
     final sheetText = tester.widget<SelectableText>(find.byType(SelectableText));
     expect(sheetText.data, text);
+    expect(sheetText.textAlign, TextAlign.center);
     expect(find.byType(SingleChildScrollView), findsOneWidget);
+    expect(find.text('Bio'), findsNothing);
   });
 
   testWidgets('an empty bio renders nothing unless the hint is enabled',
@@ -86,5 +88,28 @@ void main() {
     );
 
     expect(find.text('hello\n\nworld'), findsOneWidget);
+  });
+
+  testWidgets('a one word bio is centered in the sheet', (tester) async {
+    await pumpBio(tester, const ProfileBioText(about: 'Hello'));
+
+    await tester.tap(find.text('Hello'));
+    await tester.pumpAndSettle();
+
+    final sheetText = tester.widget<SelectableText>(find.byType(SelectableText));
+    expect(sheetText.data, 'Hello');
+    expect(sheetText.textAlign, TextAlign.center);
+  });
+
+  testWidgets('the close button dismisses the bio sheet', (tester) async {
+    await pumpBio(tester, const ProfileBioText(about: 'Hello'));
+
+    await tester.tap(find.text('Hello'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SelectableText), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pumpAndSettle();
+    expect(find.byType(SelectableText), findsNothing);
   });
 }

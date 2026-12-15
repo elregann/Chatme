@@ -6,6 +6,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import '../core/theme/chatme_colors.dart';
 import '../core/utils/bio_text.dart';
 import '../services/profile_meta_store.dart';
+import 'chatme_bottom_sheet_shell.dart';
 
 /// A short, plain-text preview of a bio.
 ///
@@ -73,43 +74,40 @@ class ProfileBioText extends StatelessWidget {
   Future<void> _showFullBio(BuildContext context, String text) {
     return showModalBottomSheet<void>(
       context: context,
-      backgroundColor: ChatmeColors.surfaceRaised,
       isScrollControlled: true,
-      showDragHandle: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      backgroundColor: Colors.transparent,
+      barrierColor: ChatmeColors.scrimStrong,
+      elevation: 0,
       builder: (context) {
-        return SafeArea(
-          top: false,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              0,
-              20,
-              20 + MediaQuery.viewInsetsOf(context).bottom,
-            ),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height * 0.7,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Bio',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: ChatmeColors.textPrimary,
-                    ),
+        final maxHeight = MediaQuery.sizeOf(context).height * 0.7;
+        final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+        return ChatmeSheetShell(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const ChatmeSheetHandle(),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+                  child: Row(
+                    children: [
+                      const Spacer(),
+                      ChatmeSheetCloseButton(
+                        onTap: () => Navigator.pop(context),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
-                  Flexible(
-                    child: SingleChildScrollView(
+                ),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + bottomInset),
+                    child: SizedBox(
+                      width: double.infinity,
                       child: SelectableText(
                         text,
+                        textAlign: TextAlign.center,
                         style: const TextStyle(
                           fontSize: 15,
                           height: 1.5,
@@ -118,8 +116,8 @@ class ProfileBioText extends StatelessWidget {
                       ),
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         );

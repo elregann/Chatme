@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../core/constants/chat_reactions.dart';
 import '../core/theme/chatme_colors.dart';
+import 'chatme_bottom_sheet_shell.dart';
 
 /// Shows the Chatme emoji reaction picker as a modal bottom sheet.
 ///
@@ -64,37 +65,11 @@ class _ChatReactionPickerSheetState extends State<ChatReactionPickerSheet> {
 
     final currentCategory = ChatReactions.categories[_selectedCategoryIndex];
 
-    return Container(
+    return ChatmeSheetShell(
       height: sheetHeight,
-      decoration: BoxDecoration(
-        color: ChatmeColors.surfaceBase,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        border: Border.all(
-          color: ChatmeColors.borderSubtle,
-          width: 0.5,
-        ),
-        boxShadow: const [
-          BoxShadow(
-            color: Colors.black54,
-            blurRadius: 24,
-            offset: Offset(0, -6),
-          ),
-        ],
-      ),
       child: Column(
         children: [
-          // Drag handle
-          Center(
-            child: Container(
-              margin: const EdgeInsets.only(top: 10, bottom: 8),
-              width: 38,
-              height: 4,
-              decoration: BoxDecoration(
-                color: ChatmeColors.textMuted.withAlpha(80),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
+          const ChatmeSheetHandle(),
 
           // Header: Title + Badge + Close
           Padding(
@@ -143,27 +118,7 @@ class _ChatReactionPickerSheetState extends State<ChatReactionPickerSheet> {
                     ],
                   ),
                 ),
-                GestureDetector(
-                  onTap: () => Navigator.pop(context),
-                  behavior: HitTestBehavior.opaque,
-                  child: Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: ChatmeColors.surfaceRaised,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: ChatmeColors.borderSubtle,
-                        width: 0.5,
-                      ),
-                    ),
-                    child: const Icon(
-                      Icons.close_rounded,
-                      size: 18,
-                      color: ChatmeColors.textSecondary,
-                    ),
-                  ),
-                ),
+                ChatmeSheetCloseButton(onTap: () => Navigator.pop(context)),
               ],
             ),
           ),
