@@ -9,6 +9,7 @@ import 'package:chatme/room_chat.dart';
 import 'package:chatme/services/app_settings.dart';
 import 'package:chatme/services/keyboard_height.dart';
 import 'package:chatme/services/chat_reply.dart';
+import 'package:chatme/widgets/chatme_glass_edge.dart';
 import 'package:chatme/widgets/message_bubble.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -308,6 +309,33 @@ void main() {
     expect(
       tester.widget<ColoredBox>(find.byKey(fillKey)).color.a,
       closeTo(180 / 255, 0.01),
+    );
+  });
+
+  testWidgets('the header pieces and the input bar share the glass edge',
+      (tester) async {
+    await openRoom(tester);
+
+    for (final key in const [
+      'chat-header-back',
+      'chat-header-profile',
+      'chat-header-calls',
+    ]) {
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey<String>(key)),
+          matching: find.byType(ChatmeGlassEdge),
+        ),
+        findsOneWidget,
+        reason: key,
+      );
+    }
+    expect(
+      find.descendant(
+        of: find.byKey(composerKey),
+        matching: find.byType(ChatmeGlassEdge),
+      ),
+      findsOneWidget,
     );
   });
 }

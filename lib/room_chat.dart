@@ -39,6 +39,7 @@ import 'widgets/message_bubble.dart';
 import 'widgets/message_highlight.dart';
 import 'widgets/chat_media_attachment_panel.dart';
 import 'widgets/chat_composer_layout.dart';
+import 'widgets/chatme_glass_edge.dart';
 import 'widgets/confirm_dialog.dart';
 import 'widgets/chat_reaction_popup.dart';
 import 'widgets/chat_reaction_picker_sheet.dart';
@@ -2077,13 +2078,16 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
       elevation: 1.5,
       shadowColor: Colors.black45,
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const CircleBorder(),
-        child: SizedBox(
-          width: _floatingHeaderHeight,
-          height: _floatingHeaderHeight,
-          child: Center(child: child),
+      child: ChatmeGlassEdge(
+        borderRadius: BorderRadius.circular(_floatingHeaderHeight / 2),
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          child: SizedBox(
+            width: _floatingHeaderHeight,
+            height: _floatingHeaderHeight,
+            child: Center(child: child),
+          ),
         ),
       ),
     );
@@ -2107,13 +2111,16 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
       elevation: 1.5,
       shadowColor: Colors.black45,
       clipBehavior: Clip.antiAlias,
-      child: onTap == null
-          ? SizedBox(height: _floatingHeaderHeight, child: content)
-          : InkWell(
-              onTap: onTap,
-              customBorder: shape,
-              child: SizedBox(height: _floatingHeaderHeight, child: content),
-            ),
+      child: ChatmeGlassEdge(
+        borderRadius: BorderRadius.circular(_floatingHeaderHeight / 2),
+        child: onTap == null
+            ? SizedBox(height: _floatingHeaderHeight, child: content)
+            : InkWell(
+                onTap: onTap,
+                customBorder: shape,
+                child: SizedBox(height: _floatingHeaderHeight, child: content),
+              ),
+      ),
     );
   }
 
@@ -2436,7 +2443,9 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
               ),
             ],
           ),
-          child: Column(
+          child: ChatmeGlassEdge(
+            borderRadius: BorderRadius.circular(_composerBarRadius),
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               if (_replyingTo != null) _buildReplyPreviewInside(),
@@ -2615,6 +2624,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
               ),
               ),
             ],
+          ),
           ),
         ),
       ),

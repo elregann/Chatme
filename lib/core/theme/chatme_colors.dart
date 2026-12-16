@@ -57,6 +57,9 @@ class ChatmeColors {
   // Dividers and borders
   static const Color dividerSubtle = Color(0x1FFFFFFF);
   static const Color borderSubtle = Color(0x1FFFFFFF);
+  static const Color glassEdgeTop = Color(0x29FFFFFF);
+  static const Color glassEdgeBottom = Color(0x14FFFFFF);
+  static const Color glassHighlight = Color(0x1AFFFFFF);
 
   // Message status and indicators
   static const Color readReceipt = accentStrong;

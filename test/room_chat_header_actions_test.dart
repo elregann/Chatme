@@ -44,4 +44,11 @@ void main() {
       isTrue,
     );
   });
+
+  test('header pieces and the input bar use the shared glass edge', () {
+    expect(
+      RegExp(r'ChatmeGlassEdge\(').allMatches(source).length,
+      3,
+    );
+  });
 }
