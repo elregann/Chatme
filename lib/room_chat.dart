@@ -2606,14 +2606,10 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
                               shape: BoxShape.circle,
                             ),
                             child: Center(
-                              child: _isSending
-                                  ? const SizedBox(width: 20, height: 20,
-                                  child: CircularProgressIndicator(
-                                      strokeWidth: 2, color: onAccentColor))
-                                  : Icon(
-                                      (_hasText || kIsWeb) ? Icons.send_rounded : Icons.mic_rounded,
-                                      color: onAccentColor,
-                                      size: 20),
+                              child: Icon(
+                                  (_hasText || kIsWeb) ? Icons.send_rounded : Icons.mic_rounded,
+                                  color: onAccentColor,
+                                  size: 20),
                             ),
                           ),
                         ),
