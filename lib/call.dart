@@ -690,7 +690,7 @@ class _CallScreenState extends State<CallScreen> {
                                         left: 10, top: 10),
                                     child: IconButton(
                                       icon: const Icon(
-                                          Icons.keyboard_arrow_down,
+                                          Icons.close_fullscreen_rounded,
                                           size: 35),
                                       color: ChatmeColors.textSecondary,
                                       onPressed: _minimize,

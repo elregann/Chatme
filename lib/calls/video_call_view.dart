@@ -509,7 +509,9 @@ class _VideoCallViewState extends State<VideoCallView> {
                     SizedBox(
                       width: 48,
                       child: IconButton(
-                        icon: const Icon(Icons.keyboard_arrow_down, size: 32),
+                        icon: const Icon(
+                            Icons.close_fullscreen_rounded,
+                            size: 35),
                         color: ChatmeColors.textSecondary,
                         onPressed: widget.onMinimize,
                       ),
