@@ -30,6 +30,8 @@ object OngoingCallStyleChannel {
     private const val KEY_STARTED_AT = "startedAtMs"
     private const val KEY_ACCENT_ARGB = "accentArgb"
     private const val KEY_END_ACTION = "endActionId"
+    private const val KEY_IS_VIDEO = "isVideo"
+    private const val KEY_CONTENT_TEXT = "contentText"
     private const val KEY_AVATAR = "avatar"
 
     // Mirrors flutter_local_notifications' broadcast contract so END_CALL_ACTION
@@ -70,6 +72,9 @@ object OngoingCallStyleChannel {
         val startedAtMs = (map[KEY_STARTED_AT] as? Number)?.toLong() ?: return false
         val accentArgb = (map[KEY_ACCENT_ARGB] as? Number)?.toInt() ?: return false
         val endActionId = map[KEY_END_ACTION] as? String ?: return false
+        val isVideo = map[KEY_IS_VIDEO] as? Boolean ?: false
+        val contentText = map[KEY_CONTENT_TEXT] as? String
+            ?: if (isVideo) "Ongoing video call" else null
         val avatar = map[KEY_AVATAR] as? ByteArray
         if (title.isBlank() || startedAtMs <= 0L || notificationId == 0) return false
 
@@ -112,8 +117,18 @@ object OngoingCallStyleChannel {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
 
-            val notification = Notification.Builder(context, channelId)
-                .setSmallIcon(R.drawable.ic_stat_call)
+            val callStyle = Notification.CallStyle.forOngoingCall(
+                person,
+                hangUpPendingIntent,
+            ).setIsVideo(isVideo)
+            val builder = Notification.Builder(context, channelId)
+                .setSmallIcon(
+                    if (isVideo) {
+                        R.drawable.ic_stat_video_call
+                    } else {
+                        R.drawable.ic_stat_call
+                    },
+                )
                 .setContentTitle(title)
                 .setContentIntent(contentIntent)
                 .setOngoing(true)
@@ -125,8 +140,11 @@ object OngoingCallStyleChannel {
                 .setCategory(Notification.CATEGORY_CALL)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setColor(accentArgb)
-                .setStyle(Notification.CallStyle.forOngoingCall(person, hangUpPendingIntent))
-                .build()
+                .setStyle(callStyle)
+            if (contentText != null) {
+                builder.setContentText(contentText)
+            }
+            val notification = builder.build()
 
             NotificationManagerCompat.from(context).notify(notificationId, notification)
             true

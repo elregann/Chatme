@@ -1,5 +1,8 @@
 import 'dart:typed_data';
 
+import '../../calls/call_media_type.dart';
+import '../../calls/call_notification_text.dart';
+
 /// Contract between Dart and the small Android shim that turns the active-call
 /// notification into Android's own `CallStyle`. Only a connected call gets the
 /// platform call chip, and only then does the notification have a stable start
@@ -13,6 +16,8 @@ class OngoingCallStylePayload {
     required this.startedAtMs,
     required this.accentArgb,
     required this.endActionId,
+    required this.isVideo,
+    required this.contentText,
     this.avatar,
   });
 
@@ -23,6 +28,8 @@ class OngoingCallStylePayload {
   final int startedAtMs;
   final int accentArgb;
   final String endActionId;
+  final bool isVideo;
+  final String? contentText;
   final Uint8List? avatar;
 
   /// The call screen owns the session name, so it wins over a locally resolved
@@ -45,6 +52,7 @@ class OngoingCallStylePayload {
     required String title,
     required String peerPubkey,
     required int startedAtMs,
+    CallMediaType mediaType = CallMediaType.voice,
     Uint8List? avatar,
   }) {
     if (status != null) return null;
@@ -59,6 +67,8 @@ class OngoingCallStylePayload {
       startedAtMs: startedAtMs,
       accentArgb: accentArgb,
       endActionId: endActionId,
+      isVideo: mediaType.isVideo,
+      contentText: mediaType.isVideo ? ongoingCallNotificationText(mediaType) : null,
       avatar: avatar,
     );
   }
@@ -71,6 +81,8 @@ class OngoingCallStylePayload {
         'startedAtMs': startedAtMs,
         'accentArgb': accentArgb,
         'endActionId': endActionId,
+        'isVideo': isVideo,
+        'contentText': contentText,
         'avatar': avatar,
       };
 }

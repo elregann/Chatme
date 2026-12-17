@@ -1,3 +1,4 @@
+import 'package:chatme/calls/call_media_type.dart';
 import 'package:chatme/core/utils/ongoing_call_style_channel.dart';
 import 'package:chatme/core/utils/ongoing_call_style_payload.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +10,7 @@ OngoingCallStylePayload? payloadFor({
   String peerPubkey = 'npub1rina',
   int startedAtMs = 1700000000000,
   Uint8List? avatar,
+  CallMediaType mediaType = CallMediaType.voice,
 }) {
   return OngoingCallStylePayload.forActiveCall(
     channelId: 'chatme_active_call_channel',
@@ -20,6 +22,7 @@ OngoingCallStylePayload? payloadFor({
     peerPubkey: peerPubkey,
     startedAtMs: startedAtMs,
     avatar: avatar,
+    mediaType: mediaType,
   );
 }
 
@@ -50,6 +53,20 @@ void main() {
       expect(payloadFor(title: ''), isNull);
       expect(payloadFor(title: '   '), isNull);
     });
+
+    test('a voice call keeps the system copy and is not video', () {
+      final payload = payloadFor();
+
+      expect(payload!.isVideo, isFalse);
+      expect(payload.contentText, isNull);
+    });
+
+    test('a video call carries its ongoing copy and is marked as video', () {
+      final payload = payloadFor(mediaType: CallMediaType.video);
+
+      expect(payload!.isVideo, isTrue);
+      expect(payload.contentText, 'Ongoing video call');
+    });
   });
 
   group('OngoingCallStylePayload.toMap', () {
@@ -64,8 +81,17 @@ void main() {
         'startedAtMs': 1700000000000,
         'accentArgb': 0xFF50D2C1,
         'endActionId': 'END_CALL_ACTION',
+        'isVideo': false,
+        'contentText': null,
         'avatar': null,
       });
+    });
+
+    test('sends video state and copy for a video call', () {
+      final map = payloadFor(mediaType: CallMediaType.video)!.toMap();
+
+      expect(map['isVideo'], isTrue);
+      expect(map['contentText'], 'Ongoing video call');
     });
 
     test('sends the avatar bytes unchanged to the native shim', () {

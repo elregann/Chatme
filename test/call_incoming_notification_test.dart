@@ -34,5 +34,13 @@ void main() {
     test('video keeps the video answer label', () {
       expect(details(CallMediaType.video).actions?.last.title, 'Video');
     });
+
+    test('the small icon matches the call media type', () {
+      expect(details(CallMediaType.voice).icon, '@drawable/ic_stat_call');
+      expect(
+        details(CallMediaType.video).icon,
+        '@drawable/ic_stat_video_call',
+      );
+    });
   });
 }

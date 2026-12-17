@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'calls/call_foreground_types.dart';
 import 'calls/call_media_type.dart';
+import 'calls/call_notification_icon.dart';
 import 'calls/call_notification_text.dart';
 import 'core/theme/chatme_colors.dart';
 import 'core/utils/notification_profile.dart';
@@ -71,7 +72,7 @@ class CallNotificationHandler {
       ongoing: true,
       onlyAlertOnce: true,
       timeoutAfter: 60000,
-      icon: '@drawable/ic_stat_call',
+      icon: callNotificationIcon(mediaType),
       shortcutId: 'chat_shortcut_$callerPubkey',
       styleInformation: MessagingStyleInformation(
         const Person(name: 'You', key: 'me'),
@@ -230,7 +231,7 @@ class CallNotificationHandler {
       showWhen: showTimer,
       when: showTimer ? startedAtMs : null,
       usesChronometer: showTimer,
-      icon: '@drawable/ic_stat_call',
+      icon: callNotificationIcon(mediaType),
       color: ChatmeColors.notificationAccent,
       shortcutId: peerPubkey.isEmpty ? null : 'chat_shortcut_$peerPubkey',
       styleInformation: MessagingStyleInformation(
@@ -290,6 +291,7 @@ class CallNotificationHandler {
       title: displayName,
       peerPubkey: peerPubkey,
       startedAtMs: startedAtMs,
+      mediaType: mediaType,
       avatar: avatarBytes,
     );
     if (callStyle == null) return;
