@@ -10,6 +10,7 @@ import 'data/discovery_apps.dart';
 import 'services/browser_cache.dart';
 import 'ui/discovery/web_app_browser.dart';
 import 'widgets/chatme_menu.dart';
+import 'widgets/chatme_nav_capsule.dart';
 import 'widgets/chatme_search_bar.dart';
 
 /// The Discovery tab: a curated Nostr app directory plus an address bar.
@@ -149,6 +150,9 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
             ),
             Expanded(
               child: ListView.separated(
+                padding: EdgeInsets.only(
+                  bottom: ChatmeNavInset.of(context),
+                ),
                 itemCount: discoveryApps.length,
                 separatorBuilder: (_, __) => const Divider(
                   height: 1,

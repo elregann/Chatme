@@ -34,6 +34,7 @@ import 'package:path_provider/path_provider.dart';
 import 'widgets/user_avatar.dart';
 import 'widgets/profile_photo_viewer.dart';
 import 'widgets/chatme_menu.dart';
+import 'widgets/chatme_nav_capsule.dart';
 import 'widgets/confirm_dialog.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -607,7 +608,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ],
           ),
           body: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
+            padding: EdgeInsets.fromLTRB(
+              20,
+              20,
+              20,
+              20 + ChatmeNavInset.of(context),
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

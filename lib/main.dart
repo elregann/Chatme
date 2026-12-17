@@ -15,6 +15,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'services/link_preview_service.dart';
 import 'widgets/user_avatar.dart';
 import 'widgets/root_back_guard.dart';
+import 'widgets/chatme_nav_capsule.dart';
 import 'models/contact.dart';
 import 'models/chat_message.dart';
 import 'models/call_log.dart';
@@ -1172,6 +1173,7 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   int _selectedIndex = 0;
+  bool _keyboardOpen = false;
   late PageController _pageController;
 
   @override
@@ -1186,6 +1188,15 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     _pageController.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  @override
+  void didChangeMetrics() {
+    if (!mounted) return;
+    final open = View.of(context).viewInsets.bottom > 0;
+    if (open != _keyboardOpen) {
+      setState(() => _keyboardOpen = open);
+    }
   }
 
   @override
@@ -1218,26 +1229,66 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildMainScaffold() {
+    final systemBottom = MediaQuery.viewPaddingOf(context).bottom;
+    final reserve = ChatmeNavCapsule.reserveFor(systemBottom);
     return Scaffold(
-      body: PageView(
-        controller: _pageController,
-        onPageChanged: (index) => setState(() => _selectedIndex = index),
-        children: [
-          ChatsScreen(relayManager: widget.relayManager),
-          ContactsScreen(relayManager: widget.relayManager),
-          const DiscoveryScreen(),
-          ProfileScreen(
-            relayManager: widget.relayManager,
-            onResetComplete: () {
-              setState(() => _selectedIndex = 0);
-              _pageController.jumpToPage(0);
-              // signOut() left the device signed out; rebuild route '/'.
-              authRevision.value++;
-            },
-          ),
-        ],
+      body: ChatmeNavInset(
+        bottom: reserve,
+        fabLift: ChatmeNavCapsule.footprint,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: PageView(
+                controller: _pageController,
+                onPageChanged: (index) => setState(() => _selectedIndex = index),
+                children: [
+                  ChatsScreen(relayManager: widget.relayManager),
+                  ContactsScreen(relayManager: widget.relayManager),
+                  const DiscoveryScreen(),
+                  ProfileScreen(
+                    relayManager: widget.relayManager,
+                    onResetComplete: () {
+                      setState(() => _selectedIndex = 0);
+                      _pageController.jumpToPage(0);
+                      // signOut() left the device signed out; rebuild route '/'.
+                      authRevision.value++;
+                    },
+                  ),
+                ],
+              ),
+            ),
+            if (!_keyboardOpen) ...[
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: reserve,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    key: const ValueKey('chatme-nav-scrim'),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.black.withAlpha(0),
+                          Colors.black.withAlpha(ChatmeNavCapsule.scrimAlpha),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: systemBottom + ChatmeNavCapsule.bottomGap,
+                child: _buildBottomNav(),
+              ),
+            ],
+          ],
+        ),
       ),
-      bottomNavigationBar: _buildBottomNav(),
     );
   }
 
@@ -1246,16 +1297,16 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       valueListenable: Hive.box<Contact>('contacts').listenable(),
       builder: (context, Box<Contact> box, _) {
         final totalUnread = box.values.where((contact) => contact.unreadCount > 0).length;
-        return NavigationBar(
+        return ChatmeNavCapsule(
           selectedIndex: _selectedIndex,
-          onDestinationSelected: (index) {
+          onSelected: (index) {
+            if (index == _selectedIndex) return;
             setState(() => _selectedIndex = index);
             _pageController.jumpToPage(index);
           },
-
-
-          destinations: [
-            NavigationDestination(
+          items: [
+            ChatmeNavCapsuleItem(
+              label: 'Chats',
               icon: Badge(
                   label: Text(
                     '$totalUnread',
@@ -1265,6 +1316,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
                   isLabelVisible: totalUnread > 0,
                   child: const Icon(
                     Remix.chat_3_line,
+                    size: ChatmeNavCapsule.iconSize,
                     color: ChatmeColors.textPrimary,
                   )),
               selectedIcon: Badge(
@@ -1276,25 +1328,40 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
                   isLabelVisible: totalUnread > 0,
                   child: const Icon(
                     Remix.chat_3_fill,
+                    size: ChatmeNavCapsule.iconSize,
                     color: ChatmeColors.accentPrimary,
                   )),
-              label: 'Chats',
             ),
-            const NavigationDestination(
-              icon: Icon(Remix.contacts_line, color: ChatmeColors.textPrimary),
-              selectedIcon: Icon(Remix.contacts_fill, color: ChatmeColors.accentPrimary),
+            const ChatmeNavCapsuleItem(
               label: 'Contacts',
+              icon: Icon(
+                Remix.contacts_line,
+                size: ChatmeNavCapsule.iconSize,
+                color: ChatmeColors.textPrimary,
+              ),
+              selectedIcon: Icon(
+                Remix.contacts_fill,
+                size: ChatmeNavCapsule.iconSize,
+                color: ChatmeColors.accentPrimary,
+              ),
             ),
-            const NavigationDestination(
-              icon: Icon(Icons.explore_outlined, color: ChatmeColors.textPrimary),
-              selectedIcon:
-                  Icon(Icons.explore, color: ChatmeColors.accentPrimary),
+            const ChatmeNavCapsuleItem(
               label: 'Discovery',
+              icon: Icon(
+                Icons.explore_outlined,
+                size: ChatmeNavCapsule.iconSize,
+                color: ChatmeColors.textPrimary,
+              ),
+              selectedIcon: Icon(
+                Icons.explore,
+                size: ChatmeNavCapsule.iconSize,
+                color: ChatmeColors.accentPrimary,
+              ),
             ),
-            NavigationDestination(
+            ChatmeNavCapsuleItem(
+              label: 'Me',
               icon: _buildMeIcon(),
               selectedIcon: _buildMeIcon(),
-              label: 'Me',
             ),
           ],
         );
@@ -1318,7 +1385,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
 
         if (hasLocalPhoto) {
           return CircleAvatar(
-            radius: 11,
+            radius: 13,
             backgroundImage: FileImage(File(photoPath)),
           );
         }
@@ -1326,7 +1393,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         return UserAvatar(
           pubkey: settings.myPubkey,
           name: settings.myName.isNotEmpty ? settings.myName : null,
-          radius: 11,
+          radius: 13,
           relayManager: widget.relayManager,
         );
       },

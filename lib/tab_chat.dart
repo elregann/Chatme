@@ -31,6 +31,7 @@ import 'core/utils/debug_logger.dart';
 import 'widgets/user_avatar.dart';
 import 'widgets/chatme_search_bar.dart';
 import 'widgets/chatme_menu.dart';
+import 'widgets/chatme_nav_capsule.dart';
 import 'ui/contacts/contact_profile.dart';
 import 'tab_calls.dart';
 
@@ -464,6 +465,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
                       return ListView(
                           controller: _chatScrollController,
+                        padding: EdgeInsets.only(
+                          bottom: ChatmeNavInset.of(context),
+                        ),
                         keyboardDismissBehavior:
                             ScrollViewKeyboardDismissBehavior.onDrag,
                         children: [

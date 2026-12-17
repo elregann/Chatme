@@ -19,6 +19,7 @@ import 'services/profile_meta_store.dart';
 import 'services/profile_search_service.dart';
 import 'ui/contacts/add_contact.dart';
 import 'widgets/chatme_menu.dart';
+import 'widgets/chatme_nav_capsule.dart';
 import 'widgets/user_avatar.dart';
 import 'widgets/chatme_search_bar.dart';
 import 'package:remixicon/remixicon.dart';
@@ -330,6 +331,9 @@ class _ContactsScreenState extends State<ContactsScreen> {
                   }
 
                   return ListView(
+                    padding: EdgeInsets.only(
+                      bottom: ChatmeNavInset.of(context),
+                    ),
                     keyboardDismissBehavior:
                         ScrollViewKeyboardDismissBehavior.onDrag,
                     children: [
@@ -452,19 +456,24 @@ class _ContactsScreenState extends State<ContactsScreen> {
             ),
           ],
         ),
-        floatingActionButton: Material(
-          color: ChatmeColors.surfaceAction,
-          shape: const CircleBorder(),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: _addContact,
-            child: const SizedBox(
-              width: 56,
-              height: 56,
-              child: Icon(
-                Remix.user_add_fill,
-                size: 20,
-                color: ChatmeColors.accentPrimary,
+        floatingActionButton: Padding(
+          padding: EdgeInsets.only(
+            bottom: ChatmeNavInset.fabLiftOf(context),
+          ),
+          child: Material(
+            color: ChatmeColors.surfaceAction,
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: _addContact,
+              child: const SizedBox(
+                width: 56,
+                height: 56,
+                child: Icon(
+                  Remix.user_add_fill,
+                  size: 20,
+                  color: ChatmeColors.accentPrimary,
+                ),
               ),
             ),
           ),
