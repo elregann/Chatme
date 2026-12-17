@@ -803,7 +803,12 @@ class _ChatMeAppState extends State<ChatMeApp> with WidgetsBindingObserver {
       for (final d in declined) {
         declinedAt[d.key] = d.value;
         await _markCallHandled(d.key, d.value);
-        await _saveCallRecord(d.key, d.value, 'incoming');
+        final media = await BgInbox.peekIncomingCallMedia(
+          d.key,
+          nowMs: d.value,
+        ) ??
+            CallMediaType.voice;
+        await _saveCallRecord(d.key, d.value, 'incoming', mediaType: media);
       }
 
       // 2) Calls that went unanswered (caller cancelled or timed out).
