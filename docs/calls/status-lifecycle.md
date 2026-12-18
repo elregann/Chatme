@@ -30,13 +30,13 @@ else:
 | `idle` | outgoing | Calling | hidden | hidden |
 | `initializing` | outgoing | Calling | Calling | Calling |
 | `initializing` | incoming | Incoming Call | Incoming Call | Incoming Call |
-| `ringing` | outgoing | Ringing | Ringing | Ringing |
-| `ringing` | incoming | Incoming Call | Incoming Call | Incoming Call |
 | `connecting` | either | Connecting | Connecting | Connecting |
 | `active` | either | duration | duration | system chronometer |
 | `reconnecting` | either | Reconnecting | Reconnecting | Reconnecting |
 | `ending` | either | Call ended | hidden | removed |
 | `idle` after teardown | either | screen closes | hidden | removed |
+
+There is no ringing state. The caller sees Calling until the other side answers, because an acknowledgement only proves that the offer arrived, not that a device is ringing.
 
 The terminal label is `Call ended`. Android has no terminal `CallStyle` state,
 so the ongoing notification is removed when the call ends instead of being
@@ -94,4 +94,4 @@ teardown from reviving the `active` state and its notification.
 
 ## Video calls
 
-A video call uses the same states and the same labels. The only difference is the pre answer label of an incoming call: `idle`, `initializing` and `ringing` show Incoming Video Call on the call screen instead of Incoming Call. `incomingCallLabel` and the `mediaType` argument of `callStatusText` decide it. The incoming call notification text is separate and reads Incoming video call.
+A video call uses the same states and the same labels. The only difference is the pre answer label of an incoming call: `idle` and `initializing` show Incoming Video Call on the call screen instead of Incoming Call. `incomingCallLabel` and the `mediaType` argument of `callStatusText` decide it. The incoming call notification text is separate and reads Incoming video call.

@@ -143,7 +143,7 @@ Not implemented yet: NIP-65 relay list metadata and NIP-09 event deletion.
 | `24242` | Blossom authorization | Sent to file server | Authorizes one upload. Signed with a throwaway key. |
 | `27235` | HTTP auth | Sent to HTTP server | Authorizes photo uploads and Global ID requests. |
 | [`3329`](docs/kinds/3329.md) | Read receipt (custom) | Inside gift wrap | Chatme specific. Marks a message as read. |
-| [`3330`](docs/kinds/3330.md) | Call signal (custom) | Inside gift wrap | Chatme specific. WebRTC offer, ringing, answer, ICE candidate, ICE restart offer, camera state and hang up. Voice or video is carried in a `mediaType` field. |
+| [`3330`](docs/kinds/3330.md) | Call signal (custom) | Inside gift wrap | Chatme specific. WebRTC offer, answer, ICE candidate, ICE restart offer, camera state and hang up. Voice or video is carried in a `mediaType` field. |
 | [`3331`](docs/kinds/3331.md) | Story post or retract (custom, prototype) | Inside gift wrap | Chatme specific. A picture or video for contacts only with an `expiration` hint, or a retract carrying a `story_delete` tag with the story id. Unsigned rumor. |
 | [`3332`](docs/kinds/3332.md) | Story view receipt (custom, prototype) | Inside gift wrap | Chatme specific. Sent to the story author when a contact views a story, so the author can show a viewers list. Unsigned rumor. |
 
