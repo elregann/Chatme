@@ -23,11 +23,10 @@ void main() {
       }
     });
 
-    test('ringing, idle and teardown states are not live', () {
+    test('idle, initializing and teardown states are not live', () {
       for (final state in [
         CallState.idle,
         CallState.initializing,
-        CallState.ringing,
         CallState.ending,
         CallState.error,
       ]) {

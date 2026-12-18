@@ -30,7 +30,6 @@ void main() {
   group('busy with another contact', () {
     const liveStates = [
       CallState.initializing,
-      CallState.ringing,
       CallState.connecting,
       CallState.active,
       CallState.reconnecting,

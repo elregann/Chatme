@@ -87,7 +87,6 @@ class CallConstants {
 enum CallState {
   idle,
   initializing,
-  ringing,
   connecting,
   active,
   reconnecting,
@@ -95,10 +94,9 @@ enum CallState {
   error
 }
 
-/// True while a call is being set up, ringing, connected or reconnecting.
+/// True while a call is being set up, connected or reconnecting.
 bool isLiveCallState(CallState state) =>
     state == CallState.initializing ||
-    state == CallState.ringing ||
     state == CallState.connecting ||
     state == CallState.active ||
     state == CallState.reconnecting;
@@ -275,7 +273,7 @@ class CallManager {
   /// An outgoing call that is cancelled before its offer was dispatched is a
   /// local-only abort: nothing was delivered, so no hangup/cancel is sent.
   /// Once the offer is dispatched (or the call connected / is incoming), the
-  /// peer must be notified so it does not keep ringing.
+  /// peer must be notified so it does not keep ringing on their side.
   static bool shouldSendCallCancelSignal({
     required CallType direction,
     required bool wasConnected,
@@ -329,7 +327,7 @@ class CallManager {
   /// Used by vanilla-ICE mode: instead of trickling candidates over
   /// individual signals, we wait for gathering to complete and let the
   /// candidates be embedded inside the SDP, so the whole call fits in
-  /// 3-4 signals (offer, ringing, answer, hangup).
+  /// 3-4 signals (offer, answer, hangup).
   Completer<void>? _iceGatheringCompleter;
 
   Timer? _statsTimer;
@@ -1002,10 +1000,9 @@ class CallManager {
 
       switch (data['type']) {
         case 'ringing':
-          if (_sharedCallState == CallState.initializing) {
-            _logCallEvent('remote_is_ringing');
-            _setCallState(CallState.ringing);
-          }
+          // Legacy/peer ack signal. Chatme no longer exposes a "Ringing" UI
+          // state because it only means the offer was received, not that the
+          // device is actually ringing. Ignore to keep the caller on "Calling".
           break;
         case CallConstants.signalHangup:
           _logCallEvent('remote_hangup_received_by_manager');
@@ -1249,8 +1246,7 @@ class CallManager {
         'cameraOn': _isCameraOn,
       });
       _outgoingOfferDispatched = true;
-      _logCallEvent('offer_dispatched_waiting_for_ringing');
-      // "Ringing" is only shown after the receiver's ringing ack arrives.
+      _logCallEvent('offer_dispatched');
     } catch (e) {
       if (_isOutgoingStartCancelled(targetPubkey)) return;
       await stopCall();
@@ -1283,7 +1279,7 @@ class CallManager {
       _lastRestartSeq = 0;
       setSessionMediaType(mediaType);
       remoteCameraOnNotifier.value = remoteCameraOn;
-      _logCallEvent('handle_offer_received_sending_ringing', {
+      _logCallEvent('handle_offer_received', {
         'mediaType': mediaType.wireValue,
         'remoteCameraOn': remoteCameraOn,
       });
@@ -1291,10 +1287,6 @@ class CallManager {
       _currentRelay = relay;
       _currentTargetPubkey = callerPubkey;
       _startConnectionTimeout();
-
-      relay.sendCallSignal(callerPubkey, {
-        'type': 'ringing',
-      });
 
       await initAudio(mediaType: mediaType);
       await setupPeerConnection(callerPubkey, relay, onConnected);

@@ -550,7 +550,6 @@ class _CallScreenState extends State<CallScreen> {
       case CallState.active:
       case CallState.connecting:
       case CallState.reconnecting:
-      case CallState.ringing:
       case CallState.initializing:
         hasError = false;
         break;

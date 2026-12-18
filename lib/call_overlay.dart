@@ -63,7 +63,7 @@ class _CallFloatingBarState extends State<CallFloatingBar> {
   }
 
   /// Only the active state needs a per-second rebuild (for the duration).
-  /// Connecting/ringing states used to rebuild once per second for nothing.
+  /// Connecting states used to rebuild once per second for nothing.
   void _syncTicker() {
     if (_callState == CallState.active) {
       _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) {

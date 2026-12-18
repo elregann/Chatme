@@ -79,7 +79,7 @@ void main() {
   testWidgets('an incoming call shows the avatar until it is answered',
       (tester) async {
     await tester.pumpWidget(
-      host(isIncoming: true, callState: CallState.ringing),
+      host(isIncoming: true, callState: CallState.initializing),
     );
 
     expect(find.byKey(VideoCallView.incomingAvatarKey), findsOneWidget);
@@ -238,7 +238,7 @@ void main() {
   testWidgets('an unanswered call never hides its accept controls',
       (tester) async {
     await tester.pumpWidget(
-      host(isIncoming: true, callState: CallState.ringing),
+      host(isIncoming: true, callState: CallState.initializing),
     );
 
     await tester.tapAt(const Offset(120, 300));

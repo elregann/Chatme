@@ -6,11 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('incoming video label', () {
-    test('a ringing incoming video call says video', () {
+    test('an unanswered incoming video call says video', () {
       for (final state in [
         CallState.idle,
         CallState.initializing,
-        CallState.ringing,
       ]) {
         expect(
           callStatusText(

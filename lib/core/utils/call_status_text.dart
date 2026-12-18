@@ -54,8 +54,6 @@ String? callStatusText({
     case CallState.idle:
     case CallState.initializing:
       return isIncoming ? incomingLabel : 'Calling';
-    case CallState.ringing:
-      return isIncoming ? incomingLabel : 'Ringing';
     case CallState.connecting:
       return 'Connecting';
     case CallState.active:

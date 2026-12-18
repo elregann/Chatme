@@ -9,6 +9,19 @@ void main() {
     const incoming = CallType.incoming;
     const outgoing = CallType.outgoing;
 
+    test('outgoing stays Calling before an answer arrives', () {
+      for (final state in [
+        CallState.idle,
+        CallState.initializing,
+      ]) {
+        expect(
+          callStatusText(state: state, direction: outgoing),
+          'Calling',
+          reason: '$state must not show a fake Ringing label',
+        );
+      }
+    });
+
     test('idle keeps the pre-answer labels', () {
       expect(
         callStatusText(state: CallState.idle, direction: incoming),
@@ -28,17 +41,6 @@ void main() {
       expect(
         callStatusText(state: CallState.initializing, direction: outgoing),
         'Calling',
-      );
-    });
-
-    test('ringing distinguishes incoming from outgoing', () {
-      expect(
-        callStatusText(state: CallState.ringing, direction: incoming),
-        'Incoming Call',
-      );
-      expect(
-        callStatusText(state: CallState.ringing, direction: outgoing),
-        'Ringing',
       );
     });
 
@@ -134,7 +136,6 @@ void main() {
     test('every live state clears the latch for a reused screen', () {
       const liveStates = [
         CallState.initializing,
-        CallState.ringing,
         CallState.connecting,
         CallState.active,
         CallState.reconnecting,
