@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/theme/chatme_colors.dart';
+import 'chatme_glass_edge.dart';
 
 class ChatmeNavCapsuleItem {
   const ChatmeNavCapsuleItem({
@@ -83,6 +84,10 @@ class ChatmeNavCapsule extends StatelessWidget {
             decoration: BoxDecoration(
               color: ChatmeColors.surfaceMenu,
               borderRadius: BorderRadius.circular(height / 2),
+              border: Border.all(
+                color: ChatmeColors.borderSubtle,
+                width: ChatmeGlassEdge.hairlineWidth,
+              ),
             ),
             child: Row(
               children: [

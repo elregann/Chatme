@@ -1,6 +1,7 @@
 import 'package:chatme/core/theme/chatme_colors.dart';
 import 'package:chatme/widgets/chatme_glass_edge.dart';
 import 'package:flutter/material.dart';
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -48,7 +49,7 @@ void main() {
     );
   });
 
-  testWidgets('it paints a thin border and a 1 px top highlight',
+  testWidgets('it paints a thin border and a faint top highlight',
       (tester) async {
     await tester.pumpWidget(host());
 
@@ -58,7 +59,8 @@ void main() {
       paints
         ..rrect(
           style: PaintingStyle.stroke,
-          strokeWidth: ChatmeGlassEdge.hairlineWidth,
+          strokeWidth:
+          Float32List.fromList([ChatmeGlassEdge.hairlineWidth]).first,
         )
         ..path(color: ChatmeColors.glassHighlight),
     );
@@ -68,7 +70,7 @@ void main() {
     expect(ChatmeColors.glassEdgeTop.a, greaterThan(ChatmeColors.glassEdgeBottom.a));
     expect(ChatmeColors.glassEdgeTop.a, lessThan(0.25));
     expect(ChatmeColors.glassHighlight.a, lessThan(0.15));
-    expect(ChatmeGlassEdge.hairlineWidth, 0.5);
-    expect(ChatmeGlassEdge.highlightHeight, 1);
+    expect(ChatmeGlassEdge.hairlineWidth, 0.4);
+    expect(ChatmeGlassEdge.highlightHeight, 0.6);
   });
 }

@@ -2,14 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../core/theme/chatme_colors.dart';
 
-/// Thin Chatme border with a faint top light and a 1 px inner highlight for
-/// floating chat surfaces.
+/// Thin Chatme border with a faint top light and a very thin inner highlight
+/// for floating surfaces.
 ///
 /// The edge is painted behind [child] and ignores pointers, so taps, ripples
 /// and sizes are unchanged. The fill color and shadow stay with the caller.
 class ChatmeGlassEdge extends StatelessWidget {
-  static const double hairlineWidth = 0.5;
-  static const double highlightHeight = 1;
+  static const double hairlineWidth = 0.4;
+  static const double highlightHeight = 0.6;
   static const ValueKey<String> rimKey = ValueKey('chatme-glass-edge-rim');
 
   final BorderRadius borderRadius;

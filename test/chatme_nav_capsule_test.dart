@@ -1,4 +1,5 @@
 import 'package:chatme/core/theme/chatme_colors.dart';
+import 'package:chatme/widgets/chatme_glass_edge.dart';
 import 'package:chatme/widgets/chatme_nav_capsule.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -67,6 +68,24 @@ void main() {
     final box = tester.widget<Container>(capsule);
     final decoration = box.decoration! as BoxDecoration;
     expect(decoration.color, ChatmeColors.surfaceMenu);
+  });
+
+  testWidgets('the capsule has a thin Chatme border and keeps its size',
+      (tester) async {
+    await tester.pumpWidget(host());
+
+    final capsule = find.byKey(const ValueKey('chatme-nav-capsule'));
+    final decoration =
+        tester.widget<Container>(capsule).decoration! as BoxDecoration;
+    expect(decoration.color, ChatmeColors.surfaceMenu);
+    expect(
+      decoration.border,
+      Border.all(
+        color: ChatmeColors.borderSubtle,
+        width: ChatmeGlassEdge.hairlineWidth,
+      ),
+    );
+    expect(tester.getSize(capsule).height, ChatmeNavCapsule.height);
   });
 
   testWidgets('it never grows wider than its maximum', (tester) async {
