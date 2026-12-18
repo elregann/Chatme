@@ -265,6 +265,27 @@ class CallManager {
   String? _currentTargetPubkey;
   bool _isMakingOffer = false;
 
+  /// True after the outgoing offer signal has been handed to the relay queue.
+  /// A cancel before this point must not send any call signal.
+  bool _outgoingOfferDispatched = false;
+  bool get outgoingOfferDispatched => _outgoingOfferDispatched;
+
+  /// Whether ending/cancelling a call should notify the peer.
+  ///
+  /// An outgoing call that is cancelled before its offer was dispatched is a
+  /// local-only abort: nothing was delivered, so no hangup/cancel is sent.
+  /// Once the offer is dispatched (or the call connected / is incoming), the
+  /// peer must be notified so it does not keep ringing.
+  static bool shouldSendCallCancelSignal({
+    required CallType direction,
+    required bool wasConnected,
+    required bool outgoingOfferDispatched,
+  }) {
+    if (direction != CallType.outgoing) return true;
+    if (wasConnected) return true;
+    return outgoingOfferDispatched;
+  }
+
   /// Guards against double-processing of the SDP answer when the same
   /// signal arrives via multiple relays or duplicate routes. Set to true
   /// before awaiting setRemoteDescription, reset on failure.
@@ -421,6 +442,7 @@ class CallManager {
     activePeerName = null;
     activePeerPubkey = null;
     activePeerColor = null;
+    _outgoingOfferDispatched = false;
     currentCallDirection = CallType.outgoing;
   }
 
@@ -1165,6 +1187,13 @@ class CallManager {
     _iceGatheringCompleter = null;
   }
 
+  bool _isOutgoingStartCancelled(String targetPubkey) {
+    return _isDisposing ||
+        _sharedCallState == CallState.ending ||
+        _sharedCallState == CallState.idle ||
+        _currentTargetPubkey != targetPubkey;
+  }
+
   // Signaling handlers
   Future<void> makeOffer(
       String targetPubkey, dynamic relay, VoidCallback onConnected) async {
@@ -1174,6 +1203,7 @@ class CallManager {
 
     _isMakingOffer = true;
     _answerProcessed = false;
+    _outgoingOfferDispatched = false;
     _restartSeq = 0;
     _lastRestartSeq = 0;
     try {
@@ -1184,25 +1214,33 @@ class CallManager {
       _startConnectionTimeout();
 
       await Future.delayed(const Duration(milliseconds: 200));
+      if (_isOutgoingStartCancelled(targetPubkey)) return;
 
       await initAudio(mediaType: _mediaType);
+      if (_isOutgoingStartCancelled(targetPubkey)) return;
 
       await Future.delayed(const Duration(milliseconds: 200));
+      if (_isOutgoingStartCancelled(targetPubkey)) return;
 
       await setupPeerConnection(targetPubkey, relay, onConnected);
+      if (_isOutgoingStartCancelled(targetPubkey)) return;
 
       final offer = await _peerConnection!.createOffer(
         callOfferOptions(_mediaType),
       );
+      if (_isOutgoingStartCancelled(targetPubkey)) return;
       await _peerConnection!.setLocalDescription(offer);
+      if (_isOutgoingStartCancelled(targetPubkey)) return;
 
       // Vanilla-ICE: wait for candidates to be gathered into the SDP so
       // we can send the offer in a single signal instead of trickling
       // 20+ candidate events.
       await _waitForIceGatheringComplete();
+      if (_isOutgoingStartCancelled(targetPubkey)) return;
 
       final finalSdp =
           (await _peerConnection!.getLocalDescription())?.sdp ?? offer.sdp;
+      if (_isOutgoingStartCancelled(targetPubkey)) return;
 
       relay.sendCallSignal(targetPubkey, {
         'type': CallConstants.signalOffer,
@@ -1210,9 +1248,11 @@ class CallManager {
         'mediaType': _mediaType.wireValue,
         'cameraOn': _isCameraOn,
       });
-
-      _setCallState(CallState.ringing);
+      _outgoingOfferDispatched = true;
+      _logCallEvent('offer_dispatched_waiting_for_ringing');
+      // "Ringing" is only shown after the receiver's ringing ack arrives.
     } catch (e) {
+      if (_isOutgoingStartCancelled(targetPubkey)) return;
       await stopCall();
 
       for (final callback in _errorCallbacks.values) {
@@ -1378,7 +1418,13 @@ class CallManager {
     _connectionTimeoutTimer?.cancel();
     _connectionTimeoutTimer = Timer(const Duration(seconds: 30), () async {
       if (_sharedCallState != CallState.active) {
-        if (_currentRelay != null && _currentTargetPubkey != null) {
+        if (_currentRelay != null &&
+            _currentTargetPubkey != null &&
+            shouldSendCallCancelSignal(
+              direction: currentCallDirection,
+              wasConnected: _wasCallConnected,
+              outgoingOfferDispatched: _outgoingOfferDispatched,
+            )) {
           _currentRelay
               .sendCallSignal(_currentTargetPubkey!, hangupSignal(_mediaType));
         }

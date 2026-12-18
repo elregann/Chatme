@@ -422,14 +422,23 @@ class _CallScreenState extends State<CallScreen> {
     }
 
     try {
-      final hangup = userEndCallSignal(
-        widget.mediaType,
-        isTimeout: isTimeout,
+      final shouldSignalPeer = CallManager.shouldSendCallCancelSignal(
+        direction: _callManager.currentCallDirection,
+        wasConnected: _callManager.wasCallConnected,
+        outgoingOfferDispatched: _callManager.outgoingOfferDispatched,
       );
+      final hangup = shouldSignalPeer
+          ? userEndCallSignal(
+              widget.mediaType,
+              isTimeout: isTimeout,
+            )
+          : null;
       if (hangup != null && widget.relay != null) {
         // Carry the media type so a caller who gives up while the callee is
         // locked or offline still produces a "Missed Video Call" push.
         widget.relay.sendCallSignal(widget.peerPubkey, hangup);
+      } else if (!shouldSignalPeer) {
+        _logCallEvent('cancel_before_offer_dispatched_no_signal');
       }
 
       _cancelAllTimers();
