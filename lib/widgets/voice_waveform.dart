@@ -14,7 +14,7 @@ const double _displayFloor = 0.12;
 /// Keeps the original shape when it already uses enough height. A quiet or
 /// saturated recording is stretched so its real ups and downs remain visible.
 /// Completely flat data has no shape, so a stable pseudo shape is used instead.
-List<double> _displaySamples(List<double> samples, String seed, int count) {
+List<double> voiceWaveformDisplaySamples(List<double> samples, String seed, int count) {
   if (samples.isEmpty || count <= 0) {
     return VoiceWaveform.pseudo(seed, count: count);
   }
@@ -50,14 +50,15 @@ List<double> _displaySamples(List<double> samples, String seed, int count) {
       .toList();
 }
 
-Widget _waveBarBox(Color color, double width, double height) => Container(
-      width: width,
-      height: height,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(2),
-      ),
-    );
+/// How much of bar [index] is painted with the active color (0..1).
+///
+/// Progress is continuous: bar 0 fills 0→100%, then bar 1 starts at 1%, and
+/// so on. Pure math so it can be verified without rendering a widget.
+double voiceWaveformBarFill(double progress, int index, int barCount) {
+  if (barCount <= 0) return 0;
+  final played = progress.clamp(0.0, 1.0) * barCount;
+  return (played - index).clamp(0.0, 1.0).toDouble();
+}
 
 /// Renders a voice-note waveform as vertical bars.
 ///
@@ -94,67 +95,51 @@ class VoiceWaveformBars extends StatefulWidget {
 class _VoiceWaveformBarsState extends State<VoiceWaveformBars> {
   double? _lastFraction;
 
+  List<double>? _cachedSamples;
+  String? _cachedSeed;
+  int? _cachedCount;
+  List<double>? _shown;
+
+  List<double> _shownSamples() {
+    final samples = widget.samples;
+    if (_shown == null ||
+        _cachedSamples != samples ||
+        _cachedSeed != widget.seed ||
+        _cachedCount != widget.barCount) {
+      _shown = voiceWaveformDisplaySamples(samples, widget.seed, widget.barCount);
+      _cachedSamples = samples;
+      _cachedSeed = widget.seed;
+      _cachedCount = widget.barCount;
+    }
+    return _shown!;
+  }
+
   @override
   Widget build(BuildContext context) {
     final barCount = widget.barCount;
-    final source = _displaySamples(widget.samples, widget.seed, barCount);
+    final source = _shownSamples();
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth.isFinite && constraints.maxWidth > 0
             ? constraints.maxWidth
             : barCount * 4.0;
-        const gap = 2.0;
-        final barWidth = math.max(2.0, (width - gap * (barCount - 1)) / barCount);
-        final playedBars = widget.progress.clamp(0.0, 1.0) * barCount;
 
         Widget bars = SizedBox(
           height: widget.height,
           width: width,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: List<Widget>.generate(barCount, (i) {
-              final amp = source[i].clamp(0.05, 1.0);
-              final barHeight = math.max(3.0, amp * widget.height);
-              // Fractional progress inside this one bar: 0..1. The active
-              // color is overpainted only over that part of the bar.
-              final fill = (playedBars - i).clamp(0.0, 1.0).toDouble();
-              return Padding(
-                padding: EdgeInsets.only(right: i == barCount - 1 ? 0 : gap),
-                child: Align(
-                  alignment: Alignment.center,
-                  child: SizedBox(
-                    width: barWidth,
-                    height: barHeight,
-                    child: Stack(
-                      children: [
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 90),
-                          width: barWidth,
-                          height: barHeight,
-                          decoration: BoxDecoration(
-                            color: widget.inactiveColor,
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                        if (fill > 0)
-                          ClipRect(
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              widthFactor: fill,
-                              child: _waveBarBox(
-                                widget.activeColor,
-                                barWidth,
-                                barHeight,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            }),
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: _BubbleWavePainter(
+                samples: source,
+                progress: widget.progress,
+                activeColor: widget.activeColor,
+                inactiveColor: widget.inactiveColor,
+                barCount: barCount,
+                height: widget.height,
+              ),
+              size: Size(width, widget.height),
+            ),
           ),
         );
 
@@ -186,6 +171,79 @@ class _VoiceWaveformBarsState extends State<VoiceWaveformBars> {
       },
     );
   }
+}
+
+/// One painter for the whole bubble waveform: 40 bars are drawn directly on
+/// canvas instead of creating 40 animated widget trees on every progress tick.
+class _BubbleWavePainter extends CustomPainter {
+  _BubbleWavePainter({
+    required this.samples,
+    required this.progress,
+    required this.activeColor,
+    required this.inactiveColor,
+    required this.barCount,
+    required this.height,
+  });
+
+  final List<double> samples;
+  final double progress;
+  final Color activeColor;
+  final Color inactiveColor;
+  final int barCount;
+  final double height;
+
+  static const double _gap = 2;
+  static const double _minBar = 3;
+  static const Radius _radius = Radius.circular(2);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.clipRect(Offset.zero & size);
+    final barWidth = math.max(2.0, (size.width - _gap * (barCount - 1)) / barCount);
+    final inactive = Paint()..color = inactiveColor;
+    final active = Paint()..color = activeColor;
+
+    for (var i = 0; i < barCount && i < samples.length; i++) {
+      final barHeight = math.max(
+        _minBar,
+        samples[i].clamp(0.05, 1.0).toDouble() * height,
+      );
+      final rect = Rect.fromCenter(
+        center: Offset(
+          i * (barWidth + _gap) + barWidth / 2,
+          size.height / 2,
+        ),
+        width: barWidth,
+        height: barHeight,
+      );
+      final bar = RRect.fromRectAndRadius(rect, _radius);
+      canvas.drawRRect(bar, inactive);
+
+      final fill = voiceWaveformBarFill(progress, i, barCount);
+      if (fill <= 0) continue;
+      canvas.save();
+      canvas.clipRRect(bar);
+      canvas.drawRect(
+        Rect.fromLTWH(
+          rect.left,
+          rect.top,
+          rect.width * fill,
+          rect.height,
+        ),
+        active,
+      );
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BubbleWavePainter old) =>
+      old.samples != samples ||
+      old.progress != progress ||
+      old.activeColor != activeColor ||
+      old.inactiveColor != inactiveColor ||
+      old.barCount != barCount ||
+      old.height != height;
 }
 
 /// Live recording waveform. New samples slide in from the right at a constant

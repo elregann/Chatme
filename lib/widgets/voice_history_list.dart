@@ -127,7 +127,7 @@ class _VoiceHistoryRowState extends State<_VoiceHistoryRow> {
     final hasPath = message.localPath.isNotEmpty;
 
     return ValueListenableBuilder<VoicePlayerState>(
-      valueListenable: voicePlayer.state,
+      valueListenable: voicePlayer.status,
       builder: (context, state, _) {
         final active = state.messageId == message.id;
         final playing = active && state.playing;

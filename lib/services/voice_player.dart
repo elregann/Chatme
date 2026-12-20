@@ -54,12 +54,12 @@ class VoicePlayer {
     // and then jump backward. Progress is owned by the local clock below.
     _subs.add(_backend.playing.listen((p) {
       if (state.value.messageId != null) {
-        state.value = state.value.copyWith(playing: p && !_completed);
+        _setStatus(state.value.copyWith(playing: p && !_completed));
       }
     }));
     _subs.add(_backend.duration.listen((d) {
       if (state.value.messageId != null && d != null) {
-        state.value = state.value.copyWith(duration: d);
+        _setStatus(state.value.copyWith(duration: d));
       }
     }));
     _subs.add(_backend.completed.listen((done) {
@@ -74,7 +74,19 @@ class VoicePlayer {
 
   final VoiceBackend _backend;
   final List<StreamSubscription> _subs = [];
+
+  /// Full state, including the fast-moving position. Only the active bubble
+  /// listens to this one.
   final ValueNotifier<VoicePlayerState> state = ValueNotifier(const VoicePlayerState());
+
+  /// Same state without position ticks. Idle bubbles and the voice history
+  /// listen here so a playing note does not rebuild all of them 25x/second.
+  final ValueNotifier<VoicePlayerState> status = ValueNotifier(const VoicePlayerState());
+
+  void _setStatus(VoicePlayerState next) {
+    state.value = next;
+    status.value = next;
+  }
 
   Timer? _ticker;
   Duration _anchor = Duration.zero;
@@ -129,14 +141,14 @@ class VoicePlayer {
     if (sameNote) {
       if (current.playing) {
         _freezeClock();
-        state.value = state.value.copyWith(playing: false);
+        _setStatus(state.value.copyWith(playing: false));
         await _backend.pause();
         return;
       }
       final restart = _completed;
       final from = restart ? Duration.zero : current.position;
       _completed = false;
-      state.value = state.value.copyWith(playing: true, position: from);
+      _setStatus(state.value.copyWith(playing: true, position: from));
       if (restart) await _backend.seek(Duration.zero);
       await _backend.play();
       // A resumed pause continues immediately; a completed note plays fresh.
@@ -146,14 +158,14 @@ class VoicePlayer {
 
     _resetClock();
     _completed = false;
-    state.value = VoicePlayerState(messageId: messageId, playing: true);
+    _setStatus(VoicePlayerState(messageId: messageId, playing: true));
     try {
       await _backend.stop();
       await _backend.load(path);
       await _backend.play();
       _startClock(Duration.zero);
     } catch (e) {
-      state.value = VoicePlayerState(messageId: messageId, error: '$e');
+      _setStatus(VoicePlayerState(messageId: messageId, error: '$e'));
     }
   }
 
@@ -172,7 +184,7 @@ class VoicePlayer {
   Future<void> stop() async {
     _resetClock();
     _completed = false;
-    state.value = const VoicePlayerState();
+    _setStatus(const VoicePlayerState());
     try {
       await _backend.stop();
     } catch (_) {}
@@ -184,13 +196,14 @@ class VoicePlayer {
       await s.cancel();
     }
     state.dispose();
+    status.dispose();
     await _backend.dispose();
   }
 
   Future<void> _onCompleted() async {
     _completed = true;
     _resetClock();
-    state.value = state.value.copyWith(playing: false, position: Duration.zero);
+    _setStatus(state.value.copyWith(playing: false, position: Duration.zero));
     try {
       await _backend.pause();
       await _backend.seek(Duration.zero);

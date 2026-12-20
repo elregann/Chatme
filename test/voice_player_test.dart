@@ -220,4 +220,25 @@ void main() {
     expect(player.state.value.messageId, isNull);
     expect(player.state.value.playing, isFalse);
   });
+
+  test('position ticks do not notify widgets that only need playback status',
+      () async {
+    var statusChanges = 0;
+    var stateChanges = 0;
+    player.status.addListener(() => statusChanges++);
+    player.state.addListener(() => stateChanges++);
+
+    await player.toggle('a', '/x/a.m4a');
+    await pumpEventQueue();
+    final statusAfterStart = statusChanges;
+    final stateAfterStart = stateChanges;
+    expect(statusAfterStart, greaterThan(0));
+
+    // The local clock publishes ~25 times in this window.
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+
+    expect(player.state.value.position > Duration.zero, isTrue);
+    expect(stateChanges, greaterThan(stateAfterStart));
+    expect(statusChanges, statusAfterStart);
+  });
 }
