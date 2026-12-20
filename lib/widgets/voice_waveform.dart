@@ -50,6 +50,15 @@ List<double> _displaySamples(List<double> samples, String seed, int count) {
       .toList();
 }
 
+Widget _waveBarBox(Color color, double width, double height) => Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(2),
+      ),
+    );
+
 /// Renders a voice-note waveform as vertical bars.
 ///
 /// When [samples] is empty, [seed] is used to generate a deterministic pseudo
@@ -97,7 +106,7 @@ class _VoiceWaveformBarsState extends State<VoiceWaveformBars> {
             : barCount * 4.0;
         const gap = 2.0;
         final barWidth = math.max(2.0, (width - gap * (barCount - 1)) / barCount);
-        final activeBars = (widget.progress.clamp(0.0, 1.0) * barCount).round();
+        final playedBars = widget.progress.clamp(0.0, 1.0) * barCount;
 
         Widget bars = SizedBox(
           height: widget.height,
@@ -107,18 +116,40 @@ class _VoiceWaveformBarsState extends State<VoiceWaveformBars> {
             children: List<Widget>.generate(barCount, (i) {
               final amp = source[i].clamp(0.05, 1.0);
               final barHeight = math.max(3.0, amp * widget.height);
-              final color = i < activeBars ? widget.activeColor : widget.inactiveColor;
+              // Fractional progress inside this one bar: 0..1. The active
+              // color is overpainted only over that part of the bar.
+              final fill = (playedBars - i).clamp(0.0, 1.0).toDouble();
               return Padding(
                 padding: EdgeInsets.only(right: i == barCount - 1 ? 0 : gap),
                 child: Align(
                   alignment: Alignment.center,
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 90),
+                  child: SizedBox(
                     width: barWidth,
                     height: barHeight,
-                    decoration: BoxDecoration(
-                      color: color,
-                      borderRadius: BorderRadius.circular(2),
+                    child: Stack(
+                      children: [
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 90),
+                          width: barWidth,
+                          height: barHeight,
+                          decoration: BoxDecoration(
+                            color: widget.inactiveColor,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                        if (fill > 0)
+                          ClipRect(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              widthFactor: fill,
+                              child: _waveBarBox(
+                                widget.activeColor,
+                                barWidth,
+                                barHeight,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ),

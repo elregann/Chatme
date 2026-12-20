@@ -5,7 +5,7 @@ import 'package:chatme/widgets/voice_waveform.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Widget _bubbleWaveform(List<double> samples) {
+Widget _bubbleWaveform(List<double> samples, {double progress = 0}) {
   return MaterialApp(
     home: Scaffold(
       body: SizedBox(
@@ -13,7 +13,7 @@ Widget _bubbleWaveform(List<double> samples) {
         child: VoiceWaveformBars(
           samples: samples,
           seed: 'stored-message',
-          progress: 0,
+          progress: progress,
           activeColor: Colors.blue,
           inactiveColor: Colors.blue.withAlpha(65),
           height: 34,
@@ -59,5 +59,46 @@ void main() {
       reason: 'All bars are equally tall, so the bubble is a full rectangle '
           'instead of a waveform (encoded=$encoded)',
     );
+  });
+
+  List<double> variedSamples() => VoiceWaveform.decode(
+        VoiceWaveform.encode(
+          List<double>.generate(48, (i) => 0.2 + (i % 5) * 0.15),
+        ),
+      );
+
+  // An Align with a non-null widthFactor is the active overpaint of one bar;
+  // its widthFactor is how much of that bar is filled (0..1).
+  List<double?> activeFills(WidgetTester tester) => tester
+      .widgetList<Align>(find.byType(Align))
+      .where((a) => a.widthFactor != null)
+      .map((a) => a.widthFactor)
+      .toList();
+
+  testWidgets('playback fills the current bar gradually instead of switching whole bars', (tester) async {
+    // 1.5 bars played: bar 0 full, bar 1 exactly half, the rest untouched.
+    await tester.pumpWidget(_bubbleWaveform(variedSamples(), progress: 1.5 / 40));
+    await tester.pumpAndSettle();
+
+    expect(activeFills(tester), [
+      closeTo(1.0, 0.001),
+      closeTo(0.5, 0.001),
+    ]);
+  });
+
+  testWidgets('no bar is filled before playback starts', (tester) async {
+    await tester.pumpWidget(_bubbleWaveform(variedSamples()));
+    await tester.pumpAndSettle();
+
+    expect(activeFills(tester), isEmpty);
+  });
+
+  testWidgets('every bar is fully filled at the end', (tester) async {
+    await tester.pumpWidget(_bubbleWaveform(variedSamples(), progress: 1));
+    await tester.pumpAndSettle();
+
+    final fills = activeFills(tester);
+    expect(fills.length, 40);
+    expect(fills.every((f) => f == 1.0), isTrue);
   });
 }
