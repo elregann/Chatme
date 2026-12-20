@@ -32,6 +32,11 @@ class RecordPackageBackend implements RecorderBackend {
 
   @override
   Future<void> dispose() => _recorder.dispose();
+
+  @override
+  Stream<double> get amplitudeDbfs => _recorder
+      .onAmplitudeChanged(const Duration(milliseconds: 120))
+      .map((a) => a.current);
 }
 
 VoiceRecorder? _shared;

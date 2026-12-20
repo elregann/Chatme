@@ -37,6 +37,7 @@ import 'services/link_preview_service.dart';
 import 'services/recent_media.dart';
 import 'widgets/message_bubble.dart';
 import 'widgets/message_highlight.dart';
+import 'widgets/voice_waveform.dart';
 import 'widgets/chat_media_attachment_panel.dart';
 import 'widgets/chat_composer_layout.dart';
 import 'widgets/chatme_glass_edge.dart';
@@ -1308,6 +1309,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     ChatManager.sendVoiceNote(
       recordedPath: voice.path,
       seconds: voice.seconds,
+      waveform: voice.waveform,
       receiverPubkey: widget.contact.pubkey,
       relayManager: widget.relayManager,
       replyToId: replyId,
@@ -1328,7 +1330,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
       height: _composerBarHeight,
       child: Row(
         children: [
-          const SizedBox(width: 20),
+          const SizedBox(width: 16),
           AnimatedOpacity(
             opacity: blinkOn ? 1 : 0.25,
             duration: const Duration(milliseconds: 200),
@@ -1338,27 +1340,42 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
               decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle),
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           Text(
             DurationUtils.formatClock(elapsed.inSeconds),
             style: TextStyle(
               color: textColor,
-              fontSize: 16,
+              fontSize: 15,
               fontFeatures: const [ui.FontFeature.tabularFigures()],
             ),
           ),
+          const SizedBox(width: 10),
           Expanded(
-            child: Center(
-              child: TextButton(
-                onPressed: _cancelRecording,
-                child: Text(
-                  'CANCEL',
-                  style: TextStyle(
-                    color: accentColor,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.6,
-                  ),
-                ),
+            child: ValueListenableBuilder<List<double>>(
+              valueListenable: voiceRecorder.liveWaveform,
+              builder: (context, samples, _) {
+                return LiveVoiceWaveformBars(
+                  samples: samples,
+                  color: accentColor,
+                  height: 28,
+                );
+              },
+            ),
+          ),
+          const SizedBox(width: 10),
+          TextButton(
+            onPressed: _cancelRecording,
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: const Size(0, 36),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: Text(
+              'CANCEL',
+              style: TextStyle(
+                color: accentColor,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.4,
               ),
             ),
           ),

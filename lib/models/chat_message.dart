@@ -153,6 +153,12 @@ class ChatMessage {
 
   int? get fileDurationSeconds => int.tryParse(file['duration'] ?? '');
 
+  String? get fileWaveform {
+    final value = file['waveform'];
+    if (value == null || value.isEmpty) return null;
+    return value;
+  }
+
   int? get fileSize {
     // A streamed file carries the size before encryption in psize, which is
     // what the receiver actually writes to disk.

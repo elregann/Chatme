@@ -4,11 +4,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../core/utils/debug_logger.dart';
 import '../core/utils/duration_utils.dart';
+import '../core/utils/voice_waveform.dart';
 import '../models/chat_message.dart';
 import '../services/file_transfer_service.dart';
 import '../services/just_audio_backend.dart';
 import '../services/voice_download.dart';
 import '../services/voice_player.dart';
+import 'voice_waveform.dart';
 
 /// The inside of a chat bubble for a voice note: download, then play.
 class VoiceNoteBubble extends StatefulWidget {
@@ -33,7 +35,7 @@ class _VoiceNoteBubbleState extends State<VoiceNoteBubble> {
   late String _path = widget.message.localPath;
   bool _downloading = false;
   String? _downloadError;
-  double? _dragValue;
+  double? _dragFraction;
 
   String get _id => widget.message.id;
 
@@ -102,6 +104,7 @@ class _VoiceNoteBubbleState extends State<VoiceNoteBubble> {
         if (total.inMilliseconds > 0) {
           progress = (position.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0);
         }
+        final displayProgress = _dragFraction ?? progress;
 
         final String label;
         if (!hasPath) {
@@ -142,6 +145,9 @@ class _VoiceNoteBubbleState extends State<VoiceNoteBubble> {
           onPressed = _togglePlay;
         }
 
+        final canSeek = hasPath && active && !failed && total.inMilliseconds > 0;
+        final waveform = VoiceWaveform.decode(widget.message.fileWaveform);
+
         return Padding(
           padding: const EdgeInsets.only(top: 8),
           child: SizedBox(
@@ -168,30 +174,32 @@ class _VoiceNoteBubbleState extends State<VoiceNoteBubble> {
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: SliderTheme(
-                        data: SliderTheme.of(context).copyWith(
-                          trackHeight: 3,
-                          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                          overlayShape: SliderComponentShape.noOverlay,
-                          activeTrackColor: color,
-                          inactiveTrackColor: color.withAlpha(60),
-                          thumbColor: color,
-                          disabledActiveTrackColor: color.withAlpha(90),
-                          disabledInactiveTrackColor: color.withAlpha(60),
-                          disabledThumbColor: color.withAlpha(90),
-                        ),
-                        child: Slider(
-                          value: _dragValue ?? progress,
-                          onChanged: (hasPath && active && !failed)
-                              ? (v) => setState(() => _dragValue = v)
+                      child: SizedBox(
+                        height: 34,
+                        child: VoiceWaveformBars(
+                          samples: waveform,
+                          seed: widget.message.id.isNotEmpty
+                              ? widget.message.id
+                              : widget.message.localId,
+                          progress: displayProgress,
+                          activeColor: color,
+                          inactiveColor: color.withAlpha(65),
+                          height: 34,
+                          onScrub: canSeek
+                              ? (fraction) => setState(() => _dragFraction = fraction)
                               : null,
-                          onChangeEnd: (v) {
-                            setState(() => _dragValue = null);
-                            voicePlayer.seek(
-                              _id,
-                              Duration(milliseconds: (v * total.inMilliseconds).round()),
-                            );
-                          },
+                          onSeek: canSeek
+                              ? (fraction) {
+                                  final target = Duration(
+                                    milliseconds:
+                                        (fraction * total.inMilliseconds).round(),
+                                  );
+                                  setState(() => _dragFraction = null);
+                                  if (active) {
+                                    voicePlayer.seek(_id, target);
+                                  }
+                                }
+                              : null,
                         ),
                       ),
                     ),

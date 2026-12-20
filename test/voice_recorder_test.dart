@@ -1,5 +1,7 @@
 // voice_recorder_test.dart
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chatme/services/voice_recorder.dart';
 
@@ -8,6 +10,10 @@ class FakeRecorderBackend implements RecorderBackend {
   bool permission = true;
   Object? startError;
   String? stopPath = '/tmp/rec.m4a';
+  final StreamController<double> amplitudeCtl = StreamController<double>.broadcast();
+
+  @override
+  Stream<double> get amplitudeDbfs => amplitudeCtl.stream;
 
   @override
   Future<bool> hasPermission() async => permission;

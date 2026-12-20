@@ -43,6 +43,10 @@ class FileMessage {
   final int? width;
   final int? height;
 
+  /// Comma-separated amplitude samples (0..100) for voice note waveform.
+  /// Optional; older messages / other clients may not include it.
+  final String? waveform;
+
   const FileMessage({
     required this.url,
     required this.mimeType,
@@ -56,6 +60,7 @@ class FileMessage {
     this.durationSeconds,
     this.width,
     this.height,
+    this.waveform,
   });
 
   bool get isAudio => mimeType.startsWith('audio/');
@@ -107,6 +112,7 @@ class FileMessage {
         if (plainSize != null) 'psize': '$plainSize',
         if (durationSeconds != null) 'duration': '$durationSeconds',
         if (width != null && height != null) 'dim': '${width}x$height',
+        if (waveform != null && waveform!.isNotEmpty) 'waveform': waveform!,
       };
 
   /// Reads what [toMap] wrote. Returns null when a required value is missing.
@@ -132,6 +138,7 @@ class FileMessage {
       durationSeconds: int.tryParse(map['duration'] ?? ''),
       width: parseDim(map['dim'])?.width,
       height: parseDim(map['dim'])?.height,
+      waveform: map['waveform'],
     );
   }
 
@@ -146,6 +153,7 @@ class FileMessage {
         if (plainSize != null) ['psize', '$plainSize'],
         if (durationSeconds != null) ['duration', '$durationSeconds'],
         if (width != null && height != null) ['dim', '${width}x$height'],
+        if (waveform != null && waveform!.isNotEmpty) ['waveform', waveform!],
       ];
 
   static final RegExp _hex = RegExp(r'^[0-9a-fA-F]+$');
@@ -188,6 +196,8 @@ class FileMessage {
     final duration = int.tryParse(values['duration'] ?? '');
     final dim = parseDim(values['dim']);
 
+    final waveform = values['waveform'];
+
     return FileMessage(
       url: url,
       mimeType: mimeType,
@@ -201,6 +211,7 @@ class FileMessage {
       durationSeconds: duration != null && duration >= 0 ? duration : null,
       width: dim?.width,
       height: dim?.height,
+      waveform: (waveform != null && waveform.isNotEmpty) ? waveform : null,
     );
   }
 }

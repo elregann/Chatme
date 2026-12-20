@@ -4,6 +4,8 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 
+import '../core/utils/voice_waveform.dart';
+
 /// What the recorder needs from the phone, so the rules below can be tested.
 abstract class RecorderBackend {
   /// Asks for the microphone permission if needed. True when it is granted.
@@ -14,6 +16,10 @@ abstract class RecorderBackend {
   Future<String?> stop();
   Future<void> cancel();
   Future<void> dispose();
+
+  /// Live microphone amplitude in dBFS (typically around -160..0).
+  /// Implementations that do not support it can return an empty stream.
+  Stream<double> get amplitudeDbfs => const Stream<double>.empty();
 }
 
 enum RecorderStatus { idle, recording }
@@ -23,7 +29,8 @@ enum StartResult { started, noPermission, alreadyRecording, failed }
 class RecordedVoice {
   final String path;
   final int seconds;
-  const RecordedVoice(this.path, this.seconds);
+  final String? waveform;
+  const RecordedVoice(this.path, this.seconds, {this.waveform});
 }
 
 /// Records one voice note at a time. There is no length limit.
@@ -45,6 +52,9 @@ class VoiceRecorder {
   final Duration minimum;
 
   final ValueNotifier<RecorderStatus> status = ValueNotifier(RecorderStatus.idle);
+  final ValueNotifier<List<double>> liveWaveform = ValueNotifier(const <double>[]);
+  final List<double> _samples = <double>[];
+  StreamSubscription<double>? _amplitudeSub;
   DateTime? _startedAt;
   bool _starting = false;
 
@@ -56,18 +66,33 @@ class VoiceRecorder {
     return _now().difference(started);
   }
 
+  void _resetWaveform() {
+    _amplitudeSub?.cancel();
+    _amplitudeSub = null;
+    _samples.clear();
+    liveWaveform.value = const <double>[];
+  }
+
+  void _captureSample(double dbfs) {
+    _samples.add(VoiceWaveform.normalizeDbfs(dbfs));
+    liveWaveform.value = List<double>.from(_samples);
+  }
+
   Future<StartResult> start() async {
     if (isRecording || _starting) return StartResult.alreadyRecording;
     _starting = true;
     try {
       if (!await _backend.hasPermission()) return StartResult.noPermission;
       final path = await _newFilePath();
+      _resetWaveform();
       await _backend.start(path);
       _startedAt = _now();
       status.value = RecorderStatus.recording;
+      _amplitudeSub = _backend.amplitudeDbfs.listen(_captureSample);
       return StartResult.started;
     } catch (_) {
       _startedAt = null;
+      _resetWaveform();
       return StartResult.failed;
     } finally {
       _starting = false;
@@ -79,7 +104,12 @@ class VoiceRecorder {
   Future<RecordedVoice?> finish() async {
     if (!isRecording) return null;
     final length = elapsed;
+    final waveform = VoiceWaveform.encode(
+      VoiceWaveform.downsample(_samples),
+    );
     _startedAt = null;
+    _amplitudeSub?.cancel();
+    _amplitudeSub = null;
     status.value = RecorderStatus.idle;
 
     String? path;
@@ -94,13 +124,18 @@ class VoiceRecorder {
       await _deleteFile(path);
       return null;
     }
-    return RecordedVoice(path, length.inSeconds < 1 ? 1 : length.inSeconds);
+    return RecordedVoice(
+      path,
+      length.inSeconds < 1 ? 1 : length.inSeconds,
+      waveform: waveform.isEmpty ? null : waveform,
+    );
   }
 
   /// Throws the recording away.
   Future<void> cancel() async {
     if (!isRecording) return;
     _startedAt = null;
+    _resetWaveform();
     status.value = RecorderStatus.idle;
     try {
       await _backend.cancel();

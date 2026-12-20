@@ -1181,6 +1181,7 @@ class ChatManager {
     required int seconds,
     required String receiverPubkey,
     required RelayManager relayManager,
+    String? waveform,
     String? replyToId,
     String? replyToContent,
     String? replyToSenderPubkey,
@@ -1209,7 +1210,11 @@ class ChatManager {
       replyToId: replyToId,
       replyToContent: replyToContent,
       replyToSenderPubkey: replyToSenderPubkey,
-      file: {'type': FileSendService.voiceMimeType, 'duration': '$seconds'},
+      file: {
+        'type': FileSendService.voiceMimeType,
+        'duration': '$seconds',
+        if (waveform != null && waveform.isNotEmpty) 'waveform': waveform,
+      },
       localPath: stored.path,
     );
     await ChatManager.instance.saveMessage(tempMessage);
@@ -1219,6 +1224,7 @@ class ChatManager {
         source: stored,
         mimeType: FileSendService.voiceMimeType,
         durationSeconds: seconds,
+        waveform: waveform,
         servers: AppSettings.instance.blossomServers,
       );
       await ChatManager.instance.setFile(tempId, chatKey, file.toMap());

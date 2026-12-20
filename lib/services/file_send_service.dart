@@ -18,6 +18,7 @@ class FileSendService {
     int? durationSeconds,
     int? width,
     int? height,
+    String? waveform,
     List<String> servers = BlossomService.defaultServers,
     http.Client? client,
   }) async {
@@ -46,6 +47,7 @@ class FileSendService {
       durationSeconds: durationSeconds,
       width: width,
       height: height,
+      waveform: waveform,
     );
   }
 

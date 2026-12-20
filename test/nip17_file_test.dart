@@ -34,11 +34,13 @@ void main() {
         originalHash: originalHash,
         size: 4096,
         durationSeconds: 12,
+        waveform: '0,50,100',
       );
       expect(message.toTags(), [
         ...baseTags(),
         ['size', '4096'],
         ['duration', '12'],
+        ['waveform', '0,50,100'],
       ]);
     });
 
@@ -57,6 +59,20 @@ void main() {
         'decryption-nonce',
         'x',
       ]);
+    });
+
+    test('waveform round trips through tags and parse', () {
+      final message = FileMessage(
+        url: url,
+        mimeType: 'audio/mp4',
+        key: key,
+        nonce: nonce,
+        hash: hash,
+        durationSeconds: 3,
+        waveform: '0,10,55,100',
+      );
+      final parsed = FileMessage.parse(content: url, tags: message.toTags())!;
+      expect(parsed.waveform, '0,10,55,100');
     });
 
     test('parse reads what toTags wrote', () {
