@@ -1362,7 +1362,9 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
               },
             ),
           ),
-          const SizedBox(width: 10),
+          // TextButton has 8px internal horizontal padding, so 2 + 8 matches
+          // the 10px gap between the timer and the waveform on the left.
+          const SizedBox(width: 2),
           TextButton(
             onPressed: _cancelRecording,
             style: TextButton.styleFrom(
