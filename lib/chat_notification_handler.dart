@@ -21,6 +21,7 @@ import 'call_notification_handler.dart';
 import 'calls/call_media_type.dart';
 import 'calls/call_notification_text.dart';
 import 'core/utils/bg_inbox.dart';
+import 'services/chat_mute_store.dart';
 import 'services/identity_secret_store.dart';
 
 /// Background FCM handler for chat (runs in separate isolate).
@@ -95,6 +96,7 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       message: missedCallNotificationText(mediaType),
       showActions: true,
       replyOnly: true,
+      bypassMute: true,
       messageId: eventId,
       pluginInstance: cancelPlugin,
       nameHint: ChatNotificationHandler.pushNameHint(message.data),
@@ -162,7 +164,14 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     }
   }
 
-  // Mark as notified so the foreground handler does not duplicate
+  // Mute follows the pubkey authenticated by the Seal, not the untrusted
+  // sender field in the push payload. A muted chat stays quiet, but the unread
+  // marker and dedup flag are still recorded: the message must arrive and show
+  // as unread even while its notification is suppressed.
+  await ChatMuteStore.ensureOpenBackground();
+  final bool messageMuted =
+      ChatMuteStore.isMuted(verifiedSenderPubkey, cleanupExpired: false);
+
   await settingsBox.put('notified_$eventId', true);
 
   if (rumorId.isNotEmpty) {
@@ -172,6 +181,8 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       debugPrint('[BgFcm] record failed | $e');
     }
   }
+
+  if (messageMuted) return;
 
   final plugin = FlutterLocalNotificationsPlugin();
   await plugin.initialize(const InitializationSettings(
@@ -187,6 +198,7 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       rumorId: rumorId,
       eventId: eventId,
     ),
+    mutePeerPubkey: verifiedSenderPubkey,
     pluginInstance: plugin,
     nameHint: ChatNotificationHandler.pushNameHint(message.data),
     avatarHint: ChatNotificationHandler.pushAvatarHint(message.data),
@@ -378,12 +390,23 @@ class ChatNotificationHandler {
     required String messageId,
     bool showActions = true,
     bool replyOnly = false,
+    bool bypassMute = false,
+    String? mutePeerPubkey,
     FlutterLocalNotificationsPlugin? pluginInstance,
     String? nameHint,
     String? avatarHint,
   }) async {
     if (shouldSuppressNotification(senderPubkey)) {
       return;
+    }
+    if (!bypassMute) {
+      await ChatMuteStore.ensureOpenBackground();
+      if (ChatMuteStore.isMuted(
+        mutePeerPubkey ?? senderPubkey,
+        cleanupExpired: false,
+      )) {
+        return;
+      }
     }
 
     final profile = await NotificationProfile.resolve(

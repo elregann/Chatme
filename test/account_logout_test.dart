@@ -104,6 +104,7 @@ void main() {
     await Hive.openBox<CallLog>('call_logs');
     await Hive.openBox('processed_events');
     await Hive.openBox<Map>('stories');
+    await Hive.openBox<int>('chat_mutes');
     await LinkPreviewService.instance.init();
 
     // BgInbox appends /bg_inbox to its base directory itself.
@@ -230,6 +231,7 @@ void main() {
       localPath: '${mediaDir.path}/stories/old_account_story.jpg',
     );
     await Hive.box<Map>('stories').put(oldStory.id, oldStory.toMap());
+    await Hive.box<int>('chat_mutes').put('old_account_pubkey', -1);
   });
 
   test('sign out wipes local data and leaves the app signed out', () async {
@@ -264,6 +266,7 @@ void main() {
     expect(Hive.box('processed_events').isEmpty, isTrue);
     expect(Hive.box<String>('link_previews').isEmpty, isTrue);
     expect(Hive.box<Map>('stories').isEmpty, isTrue);
+    expect(Hive.box<int>('chat_mutes').isEmpty, isTrue);
     expect(StoryManager.instance.activeStories(), isEmpty);
     expect(webViewClears, 1);
 

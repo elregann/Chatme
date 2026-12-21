@@ -149,6 +149,7 @@ void main() async {
     ProfileMetaStore.watchContactDeletions(Hive.box<Contact>('contacts'));
     await Hive.openBox('chats');
     await Hive.openBox<String>('drafts');
+    await Hive.openBox<int>('chat_mutes');
     await Hive.openBox<ChatMessage>('chat_msgs');
     await Hive.openBox<String>('profile_pictures');
     await Hive.openBox('profile_meta');

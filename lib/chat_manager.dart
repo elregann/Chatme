@@ -561,6 +561,8 @@ class ChatManager {
         // stack key must survive a re-wrap with a different Gift Wrap id.
         messageId: message.id.isNotEmpty ? message.id : dedupKey,
         replyOnly: isMissedCall,
+        // Missed calls must still notify even when chat messages are muted.
+        bypassMute: isMissedCall,
       );
     } catch (e) {
       DebugLogger.log('[Notification] Trigger failed | $e', type: 'ERROR');

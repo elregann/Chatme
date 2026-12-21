@@ -268,6 +268,8 @@ class NotificationHandler {
     required String messageId,
     bool showActions = true,
     bool replyOnly = false,
+    bool bypassMute = false,
+    String? mutePeerPubkey,
     String? nameHint,
     String? avatarHint,
   }) async {
@@ -279,6 +281,8 @@ class NotificationHandler {
       messageId: messageId,
       showActions: showActions,
       replyOnly: replyOnly,
+      bypassMute: bypassMute,
+      mutePeerPubkey: mutePeerPubkey,
       pluginInstance: _plugin,
       nameHint: nameHint,
       avatarHint: avatarHint,
