@@ -413,8 +413,11 @@ class ChatNotificationHandler {
       }
     }
 
+    // The push payload's senderPubkey is untrusted. Once the Seal has
+    // authenticated the sender, the whole notification (stack, id, payload
+    // used by Mark as Read / Reply, and shortcut) belongs to that peer.
     final profile = await NotificationProfile.resolve(
-      senderPubkey,
+      peerPubkey,
       nameHint: nameHint,
       avatarHint: avatarHint,
     );
@@ -423,7 +426,7 @@ class ChatNotificationHandler {
         ? ByteArrayAndroidIcon(profile.avatarPng!)
         : null;
 
-    final int notifId = notificationId(senderPubkey);
+    final int notifId = notificationId(peerPubkey);
 
     final NotificationEntry entry = NotificationEntry(
       sender: displayName,
@@ -431,7 +434,7 @@ class ChatNotificationHandler {
       timeMs: DateTime.now().millisecondsSinceEpoch,
     );
     final List<NotificationEntry> stack = await _stackWith(
-      senderPubkey,
+      peerPubkey,
       messageId.isNotEmpty ? messageId : '${entry.timeMs}',
       entry,
     );
@@ -442,7 +445,7 @@ class ChatNotificationHandler {
               DateTime.fromMillisecondsSinceEpoch(item.timeMs),
               Person(
                 name: item.sender,
-                key: senderPubkey,
+                key: peerPubkey,
                 important: false,
                 icon: avatarIcon,
               ),
@@ -456,7 +459,7 @@ class ChatNotificationHandler {
     );
 
     await ShortcutHelper.pushConversationShortcut(
-      id: senderPubkey,
+      id: peerPubkey,
       name: displayName,
       avatarBytes: profile.avatarPng,
     );
@@ -494,7 +497,7 @@ class ChatNotificationHandler {
       groupKey: groupKey,
       icon: '@drawable/ic_stat_chatme',
       color: ChatmeColors.notificationAccent,
-      shortcutId: 'chat_shortcut_$senderPubkey',
+      shortcutId: 'chat_shortcut_$peerPubkey',
       autoCancel: true,
       ongoing: false,
       onlyAlertOnce: false,
@@ -509,7 +512,7 @@ class ChatNotificationHandler {
     if (pluginInstance != null) {
       try {
         await pluginInstance.show(notifId, displayName, message, details,
-            payload: senderPubkey);
+            payload: peerPubkey);
       } catch (e) {
         debugPrint('[Notification] Show failed | $e');
       }
