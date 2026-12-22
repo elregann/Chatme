@@ -553,8 +553,9 @@ class ChatNotificationHandler {
   /// the only ones that alert.
   ///
   /// When [publishSummary] is false, stale summaries are still removed but an
-  /// existing grouped summary is left untouched. Room entry uses this so the
-  /// header is not shown again as if a new message had arrived.
+  /// empty one is never published over a single remaining conversation.
+  /// Existing grouped summaries for 2+ conversations are refreshed so a cleared
+  /// room does not leave stale lines behind.
   static Future<void> showSummaryIfNeeded(
     FlutterLocalNotificationsPlugin plugin, {
     bool publishSummary = true,
@@ -577,9 +578,19 @@ class ChatNotificationHandler {
       return;
     }
 
-    // Room entry only clears a conversation. It must not bring the grouped
-    // header back as if a new notification had arrived.
-    if (!publishSummary) return;
+    if (!publishSummary) {
+      // Opening a room should not re-alert, but it must not leave an old
+      // grouped summary showing a conversation the user already read.
+      // Refresh only when a summary is already active; if we cannot tell,
+      // fall through to a silent refresh rather than leaving stale content.
+      try {
+        final active = await plugin.getActiveNotifications();
+        final hasSummary = active.any((n) => n.id == summaryNotificationId);
+        if (!hasSummary) return;
+      } catch (_) {
+        // Fall through to a silent refresh.
+      }
+    }
 
     final preview = NotificationSummary.previewFor(latest);
     if (preview == null) return;
