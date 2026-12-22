@@ -46,4 +46,18 @@ void main() {
 
     expect(await BgInbox.stackOf('muted_peer'), isEmpty);
   });
+
+  test('mute check can use the authenticated peer pubkey', () async {
+    await ChatMuteStore.muteForever('real_peer');
+
+    await ChatNotificationHandler.showChatNotification(
+      senderPubkey: 'payload_peer',
+      senderName: 'Muted Peer',
+      message: 'quiet please',
+      messageId: 'msg2',
+      mutePeerPubkey: 'real_peer',
+    );
+
+    expect(await BgInbox.stackOf('payload_peer'), isEmpty);
+  });
 }

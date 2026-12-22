@@ -297,7 +297,9 @@ class ChatNotificationHandler {
 
     // The FCM event id is a fresh Gift Wrap id on every retry; the Rumor id
     // inside it is what identifies the message for the notification stack.
+    // Prefer the Seal-authenticated sender for mute checks when available.
     String rumorId = '';
+    String verifiedSenderPubkey = senderPubkey;
     if (ephemeralPubkey.isNotEmpty && ciphertext.isNotEmpty) {
       try {
         final settingsBox = Hive.box('settings');
@@ -315,6 +317,9 @@ class ChatNotificationHandler {
             receiverPubkey: myPubkey,
           );
           rumorId = result.rumorId;
+          if (result.senderPubkey.isNotEmpty) {
+            verifiedSenderPubkey = result.senderPubkey;
+          }
         }
       } catch (_) {}
     }
@@ -337,6 +342,7 @@ class ChatNotificationHandler {
           rumorId: rumorId,
           eventId: eventId,
         ),
+        mutePeerPubkey: verifiedSenderPubkey,
         pluginInstance: plugin,
         nameHint: pushNameHint(message.data),
         avatarHint: pushAvatarHint(message.data),
@@ -396,15 +402,13 @@ class ChatNotificationHandler {
     String? nameHint,
     String? avatarHint,
   }) async {
-    if (shouldSuppressNotification(senderPubkey)) {
+    final peerPubkey = mutePeerPubkey ?? senderPubkey;
+    if (shouldSuppressNotification(peerPubkey)) {
       return;
     }
     if (!bypassMute) {
       await ChatMuteStore.ensureOpenBackground();
-      if (ChatMuteStore.isMuted(
-        mutePeerPubkey ?? senderPubkey,
-        cleanupExpired: false,
-      )) {
+      if (ChatMuteStore.isMuted(peerPubkey, cleanupExpired: false)) {
         return;
       }
     }
