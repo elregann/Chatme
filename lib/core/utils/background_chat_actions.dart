@@ -124,7 +124,10 @@ class BackgroundChatActions {
       final myPubkey = settingsBox.get('my_pubkey', defaultValue: '') as String;
       if (myPrivkey.isEmpty || myPubkey.isEmpty) return;
 
-      await forgetNotificationStack(peerPubkey);
+      // Do NOT clear/cancel the notification. Inline reply (RemoteInput,
+      // cancelNotification:false) expects the app to update the same
+      // notification in place with the reply appended (MessagingStyle "You"
+      // line) so the spinner stops without the notification disappearing.
 
       final messageTs = DateTime.now().millisecondsSinceEpoch;
       final chatKey = _chatKey(myPubkey, peerPubkey);
@@ -168,13 +171,18 @@ class BackgroundChatActions {
         jsonEncode(['EVENT', wrappedSelf.giftWrap]),
       ]);
 
-      // Dismiss right away so the inline-reply spinner stops.
+      // Update the notification in place: append the "You" reply message so
+      // the RemoteInput spinner stops and the notification stays visible.
       try {
         final plugin = FlutterLocalNotificationsPlugin();
         await plugin.initialize(const InitializationSettings(
           android: AndroidInitializationSettings('@drawable/ic_stat_chatme'),
         ));
-        await plugin.cancel(ChatNotificationHandler.notificationId(peerPubkey));
+        await ChatNotificationHandler.appendReplyMessage(
+          peerPubkey: peerPubkey,
+          replyText: replyText,
+          plugin: plugin,
+        );
       } catch (_) {}
     } catch (e) {
       debugPrint('[BgChat] Send reply failed | $e');

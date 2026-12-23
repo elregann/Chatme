@@ -8,6 +8,7 @@ class NotificationEntry {
     required this.sender,
     required this.message,
     required this.timeMs,
+    this.isMe = false,
   });
 
   factory NotificationEntry.fromJson(Map<String, dynamic> json) =>
@@ -15,15 +16,18 @@ class NotificationEntry {
         sender: json['sender'] as String,
         message: json['message'] as String,
         timeMs: json['time'] as int,
+        isMe: json['isMe'] == true,
       );
 
   final String sender;
   final String message;
   final int timeMs;
+  final bool isMe;
 
   Map<String, dynamic> toJson() => {
         'sender': sender,
         'message': message,
         'time': timeMs,
+        if (isMe) 'isMe': true,
       };
 }

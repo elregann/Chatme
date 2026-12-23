@@ -1168,7 +1168,12 @@ class ChatManager {
         newContent: (event['giftWrap'] as Map<String, dynamic>)['content'].toString(),
         newGiftWrapId: event['giftWrapId'].toString(),
       );
-      NotificationHandler.clearNotification(receiverPubkey);
+      // Inline reply: update the notification in place (append "You" line)
+      // instead of clearing it, so the spinner stops but the notification stays.
+      await NotificationHandler.appendReplyMessage(
+        peerPubkey: receiverPubkey,
+        replyText: plaintext,
+      );
 
     } catch (e) {
       DebugLogger.log('[Notification] Reply send failed | $e', type: 'ERROR');

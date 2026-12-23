@@ -309,6 +309,19 @@ class NotificationHandler {
     await chat_notif.ChatNotificationHandler.clearAllNotifications(_plugin);
   }
 
+  /// Updates a chat notification in place after an inline reply: appends the
+  /// "You" reply line and keeps the notification visible (no cancel/clear).
+  static Future<void> appendReplyMessage({
+    required String peerPubkey,
+    required String replyText,
+  }) async {
+    await chat_notif.ChatNotificationHandler.appendReplyMessage(
+      peerPubkey: peerPubkey,
+      replyText: replyText,
+      plugin: _plugin,
+    );
+  }
+
   /// Returns the pubkey of the caller if the app was launched by tapping
   /// the incoming call notification (either the body or the Answer button).
   /// Called synchronously in main() BEFORE runApp() so the value is

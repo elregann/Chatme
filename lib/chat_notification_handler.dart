@@ -443,12 +443,14 @@ class ChatNotificationHandler {
         .map((item) => Message(
               item.message,
               DateTime.fromMillisecondsSinceEpoch(item.timeMs),
-              Person(
-                name: item.sender,
-                key: peerPubkey,
-                important: false,
-                icon: avatarIcon,
-              ),
+              item.isMe
+                  ? null
+                  : Person(
+                      name: item.sender,
+                      key: peerPubkey,
+                      important: false,
+                      icon: avatarIcon,
+                    ),
             ))
         .toList();
 
@@ -627,6 +629,136 @@ class ChatNotificationHandler {
       );
     } catch (e) {
       debugPrint('[Notification] Summary show failed | $e');
+    }
+  }
+
+  /// Appends the user's inline reply to the existing chat notification and
+  /// updates it in place (same notification id). This stops the Android
+  /// RemoteInput spinner while keeping the notification visible with a "You"
+  /// line, matching MessagingStyle direct-reply behavior. No cancel, no stack
+  /// clear. Does nothing when the notification is no longer in the panel, so a
+  /// dismissed or already read chat is not brought back by a late reply.
+  static Future<void> appendReplyMessage({
+    required String peerPubkey,
+    required String replyText,
+    FlutterLocalNotificationsPlugin? plugin,
+  }) async {
+    final notifier = plugin ?? FlutterLocalNotificationsPlugin();
+    if (plugin == null) {
+      try {
+        await notifier.initialize(const InitializationSettings(
+          android: AndroidInitializationSettings('@drawable/ic_stat_chatme'),
+        ));
+      } catch (e) {
+        debugPrint('[Notification] Reply-update init failed | $e');
+      }
+    }
+
+    final int notifId = notificationId(peerPubkey);
+    try {
+      final active = await notifier.getActiveNotifications();
+      if (!active.any((n) => n.id == notifId)) return;
+    } catch (e) {
+      debugPrint('[Notification] Reply-update active check failed | $e');
+    }
+
+    List<NotificationEntry> stack;
+    try {
+      stack = await BgInbox.stackOf(peerPubkey);
+    } catch (e) {
+      debugPrint('[Notification] Reply-update read failed | $e');
+      stack = const [];
+    }
+
+    final entry = NotificationEntry(
+      sender: 'You',
+      message: replyText,
+      timeMs: DateTime.now().millisecondsSinceEpoch,
+      isMe: true,
+    );
+    try {
+      await BgInbox.addToStack(
+        peerPubkey,
+        'reply_${entry.timeMs}',
+        entry,
+      );
+      stack = await BgInbox.stackOf(peerPubkey);
+    } catch (e) {
+      debugPrint('[Notification] Reply-update stack failed | $e');
+      stack = [...stack, entry];
+    }
+
+    final profile = await NotificationProfile.resolve(peerPubkey);
+    final String displayName = profile.name;
+    final ByteArrayAndroidIcon? avatarIcon = profile.avatarPng != null
+        ? ByteArrayAndroidIcon(profile.avatarPng!)
+        : null;
+
+    final List<Message> styleMessages = stack
+        .map((item) => Message(
+              item.message,
+              DateTime.fromMillisecondsSinceEpoch(item.timeMs),
+              item.isMe
+                  ? null
+                  : Person(
+                      name: item.sender,
+                      key: peerPubkey,
+                      important: false,
+                      icon: avatarIcon,
+                    ),
+            ))
+        .toList();
+
+    final messagingStyle = MessagingStyleInformation(
+      const Person(name: 'You', key: 'me'),
+      groupConversation: false,
+      messages: styleMessages,
+    );
+
+    const AndroidNotificationAction replyAction = AndroidNotificationAction(
+      replyActionId,
+      'Reply',
+      inputs: [AndroidNotificationActionInput(label: 'Message')],
+      showsUserInterface: false,
+      cancelNotification: false,
+    );
+    const AndroidNotificationAction markReadAction = AndroidNotificationAction(
+      markReadActionId,
+      'Mark as Read',
+      showsUserInterface: false,
+      cancelNotification: true,
+    );
+
+    final androidDetails = AndroidNotificationDetails(
+      channelId,
+      channelName,
+      channelDescription: channelDescription,
+      importance: Importance.high,
+      priority: Priority.high,
+      category: AndroidNotificationCategory.message,
+      visibility: NotificationVisibility.private,
+      styleInformation: messagingStyle,
+      actions: const [replyAction, markReadAction],
+      groupKey: groupKey,
+      icon: '@drawable/ic_stat_chatme',
+      color: ChatmeColors.notificationAccent,
+      shortcutId: 'chat_shortcut_$peerPubkey',
+      autoCancel: true,
+      ongoing: false,
+      onlyAlertOnce: true,
+      groupAlertBehavior: GroupAlertBehavior.children,
+    );
+
+    try {
+      await notifier.show(
+        notifId,
+        displayName,
+        stack.last.message,
+        NotificationDetails(android: androidDetails),
+        payload: peerPubkey,
+      );
+    } catch (e) {
+      debugPrint('[Notification] Reply-update show failed | $e');
     }
   }
 
