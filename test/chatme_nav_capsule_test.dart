@@ -1,5 +1,4 @@
 import 'package:chatme/core/theme/chatme_colors.dart';
-import 'package:chatme/widgets/chatme_glass_edge.dart';
 import 'package:chatme/widgets/chatme_nav_capsule.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,15 +46,21 @@ void main() {
     );
   }
 
-  testWidgets('it shows icons only and no labels', (tester) async {
+  testWidgets('every item shows its icon with the label under it',
+      (tester) async {
     await tester.pumpWidget(host());
 
-    expect(find.text('Chats'), findsNothing);
-    expect(find.text('Contacts'), findsNothing);
-    expect(find.text('Me'), findsNothing);
+    expect(find.text('Chats'), findsOneWidget);
+    expect(find.text('Contacts'), findsOneWidget);
+    expect(find.text('Me'), findsOneWidget);
     expect(find.byKey(const ValueKey('chats-on')), findsOneWidget);
     expect(find.byKey(const ValueKey('contacts-off')), findsOneWidget);
     expect(find.byKey(const ValueKey('me-off')), findsOneWidget);
+
+    final icon = tester.getRect(find.byKey(const ValueKey('contacts-off')));
+    final label = tester.getRect(find.text('Contacts'));
+    expect(label.top, greaterThanOrEqualTo(icon.bottom));
+    expect(label.center.dx, closeTo(icon.center.dx, 0.5));
   });
 
   testWidgets('the capsule has the fixed height and the menu color',
@@ -70,21 +75,14 @@ void main() {
     expect(decoration.color, ChatmeColors.surfaceMenu);
   });
 
-  testWidgets('the capsule has a thin Chatme border and keeps its size',
-      (tester) async {
+  testWidgets('the capsule has no border and keeps its size', (tester) async {
     await tester.pumpWidget(host());
 
     final capsule = find.byKey(const ValueKey('chatme-nav-capsule'));
     final decoration =
         tester.widget<Container>(capsule).decoration! as BoxDecoration;
     expect(decoration.color, ChatmeColors.surfaceMenu);
-    expect(
-      decoration.border,
-      Border.all(
-        color: ChatmeColors.borderSubtle,
-        width: ChatmeGlassEdge.hairlineWidth,
-      ),
-    );
+    expect(decoration.border, isNull);
     expect(tester.getSize(capsule).height, ChatmeNavCapsule.height);
   });
 
@@ -129,13 +127,62 @@ void main() {
     );
   });
 
-  testWidgets('a long press shows the label as a tooltip', (tester) async {
+  testWidgets('labels are visible so there is no tooltip', (tester) async {
     await tester.pumpWidget(host());
 
-    await tester.longPress(find.byKey(const ValueKey('chatme-nav-item-1')));
-    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(Tooltip), findsNothing);
+  });
 
-    expect(find.text('Contacts'), findsOneWidget);
+  testWidgets('the label is white, bold only on the selected item',
+      (tester) async {
+    await tester.pumpWidget(host(selected: 1));
+
+    final selected = tester.widget<Text>(find.text('Contacts'));
+    final other = tester.widget<Text>(find.text('Chats'));
+    expect(selected.style!.color, Colors.white);
+    expect(other.style!.color, Colors.white);
+    expect(selected.style!.fontWeight, FontWeight.w700);
+    expect(other.style!.fontWeight, FontWeight.w400);
+    expect(selected.style!.fontSize, ChatmeNavCapsule.labelSize);
+  });
+
+  testWidgets('on a 360 wide phone four items give an 80 by 48 pill',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final four = [
+      ...items,
+      const ChatmeNavCapsuleItem(
+        label: 'Discovery',
+        icon: Icon(Icons.explore_outlined),
+        selectedIcon: Icon(Icons.explore),
+      ),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: ChatmeNavCapsule(
+              items: four,
+              selectedIndex: 1,
+              onSelected: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final capsule = tester.getSize(
+      find.byKey(const ValueKey('chatme-nav-capsule')),
+    );
+    expect(capsule, const Size(328, 56));
+    final pill = tester.getSize(
+      find.byKey(const ValueKey('chatme-nav-indicator-1')),
+    );
+    expect(pill, const Size(80, 48));
   });
 
   testWidgets('every item keeps its label for screen readers', (tester) async {
@@ -194,8 +241,8 @@ void main() {
         ),
       );
 
-      expect(bottom, 64 + 12 + 12 + 20);
-      expect(lift, 64 + 12);
+      expect(bottom, 56 + 12 + 12 + 20);
+      expect(lift, 56 + 12);
     });
 
     test('the reserve always clears the capsule and its gap', () {
