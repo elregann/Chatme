@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../core/theme/chatme_colors.dart';
-import 'chatme_glass_edge.dart';
 
 class ChatmeNavCapsuleItem {
   const ChatmeNavCapsuleItem({
@@ -42,8 +41,8 @@ class ChatmeNavInset extends InheritedWidget {
       oldWidget.bottom != bottom || oldWidget.fabLift != fabLift;
 }
 
-/// Floating pill navigation with icons only. The label shows as a tooltip on
-/// long press and is kept for screen readers.
+/// Floating pill navigation. Every item shows its icon with the label under
+/// it, and the selected item sits in a rounded pill that fills the item.
 class ChatmeNavCapsule extends StatelessWidget {
   const ChatmeNavCapsule({
     super.key,
@@ -52,14 +51,16 @@ class ChatmeNavCapsule extends StatelessWidget {
     required this.onSelected,
   });
 
-  static const double height = 64;
-  static const double maxWidth = 360;
-  static const double sideMargin = 24;
+  static const double height = 56;
+  static const double maxWidth = 328;
+  static const double sideMargin = 16;
   static const double bottomGap = 12;
   static const double listGap = 12;
-  static const double iconSize = 28;
-  static const double indicatorWidth = 56;
-  static const double indicatorHeight = 44;
+  static const double padding = 4;
+  static const double iconSize = 20;
+  static const double indicatorHeight = height - 2 * padding;
+  static const double labelSize = 11;
+  static const double labelGap = 5;
   static const int scrimAlpha = 180;
 
   static double get footprint => height + bottomGap;
@@ -81,13 +82,10 @@ class ChatmeNavCapsule extends StatelessWidget {
           child: Container(
             key: const ValueKey('chatme-nav-capsule'),
             height: height,
+            padding: const EdgeInsets.all(padding),
             decoration: BoxDecoration(
               color: ChatmeColors.surfaceMenu,
               borderRadius: BorderRadius.circular(height / 2),
-              border: Border.all(
-                color: ChatmeColors.borderSubtle,
-                width: ChatmeGlassEdge.hairlineWidth,
-              ),
             ),
             child: Row(
               children: [
@@ -124,40 +122,51 @@ class _NavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: item.label,
-      excludeFromSemantics: true,
-      child: Semantics(
-        key: ValueKey('chatme-nav-semantics-$index'),
-        button: true,
-        selected: selected,
-        label: item.label,
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            key: ValueKey('chatme-nav-item-$index'),
-            customBorder: const StadiumBorder(),
-            overlayColor: const WidgetStatePropertyAll<Color?>(
-              Colors.transparent,
+    return Semantics(
+      key: ValueKey('chatme-nav-semantics-$index'),
+      button: true,
+      selected: selected,
+      label: item.label,
+      excludeSemantics: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          key: ValueKey('chatme-nav-item-$index'),
+          customBorder: const StadiumBorder(),
+          overlayColor: const WidgetStatePropertyAll<Color?>(
+            Colors.transparent,
+          ),
+          splashFactory: NoSplash.splashFactory,
+          onTap: onTap,
+          child: Container(
+            key: selected ? ValueKey('chatme-nav-indicator-$index') : null,
+            height: ChatmeNavCapsule.indicatorHeight,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: selected ? ChatmeColors.navIndicator : Colors.transparent,
+              borderRadius: BorderRadius.circular(
+                ChatmeNavCapsule.indicatorHeight / 2,
+              ),
             ),
-            splashFactory: NoSplash.splashFactory,
-            onTap: onTap,
-            child: Center(
-              child: Container(
-                key: selected ? ValueKey('chatme-nav-indicator-$index') : null,
-                width: ChatmeNavCapsule.indicatorWidth,
-                height: ChatmeNavCapsule.indicatorHeight,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: selected
-                      ? ChatmeColors.navIndicator
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(
-                    ChatmeNavCapsule.indicatorHeight / 2,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                selected ? item.selectedIcon : item.icon,
+                const SizedBox(height: ChatmeNavCapsule.labelGap),
+                Text(
+                  item.label,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  textScaler: TextScaler.noScaling,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: ChatmeNavCapsule.labelSize,
+                    height: 1.2,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
                   ),
                 ),
-                child: selected ? item.selectedIcon : item.icon,
-              ),
+              ],
             ),
           ),
         ),

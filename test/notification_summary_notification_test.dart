@@ -23,6 +23,7 @@ typedef ShownNotification = ({
 class FakePlugin implements FlutterLocalNotificationsPlugin {
   final List<ShownNotification> shown = [];
   final List<int> cancelled = [];
+  List<ActiveNotification> active = const [];
 
   @override
   Future<void> show(
@@ -39,6 +40,9 @@ class FakePlugin implements FlutterLocalNotificationsPlugin {
   Future<void> cancel(int id, {String? tag}) async {
     cancelled.add(id);
   }
+
+  @override
+  Future<List<ActiveNotification>> getActiveNotifications() async => active;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -186,5 +190,56 @@ void main() {
     expect(plugin.shown.single.title, 'Alice  one');
     expect(plugin.shown.single.body, 'Bob  two');
     expect(plugin.cancelled, [ChatNotificationHandler.notificationId('c')]);
+  });
+
+  test('refreshes an active summary when one room is cleared silently', () async {
+    await BgInbox.addToStack('alice', 'a1', entry('Alice', 'halo', timeMs: 10));
+    await BgInbox.addToStack('bob', 'b1', entry('Bob', 'hai', timeMs: 20));
+    await BgInbox.addToStack('carol', 'c1', entry('Carol', 'yo', timeMs: 30));
+
+    await ChatNotificationHandler.showSummaryIfNeeded(plugin);
+    plugin.active = [
+      const ActiveNotification(id: ChatNotificationHandler.summaryNotificationId),
+    ];
+    plugin.shown.clear();
+    plugin.cancelled.clear();
+
+    await ChatNotificationHandler.clearNotification(
+      'alice',
+      plugin,
+      publishSummary: false,
+    );
+
+    final summaryShows = plugin.shown
+        .where((n) => n.id == ChatNotificationHandler.summaryNotificationId)
+        .toList();
+    expect(summaryShows, hasLength(1));
+    expect(summaryShows.single.title, 'Carol  yo');
+    expect(summaryShows.single.body, 'Bob  hai');
+    expect(
+      plugin.cancelled,
+      isNot(contains(ChatNotificationHandler.summaryNotificationId)),
+    );
+  });
+
+  test('does not publish a new summary during silent clear when none is active',
+      () async {
+    await BgInbox.addToStack('alice', 'a1', entry('Alice', 'halo', timeMs: 10));
+    await BgInbox.addToStack('bob', 'b1', entry('Bob', 'hai', timeMs: 20));
+    await BgInbox.addToStack('carol', 'c1', entry('Carol', 'yo', timeMs: 30));
+
+    plugin.active = const [];
+    plugin.shown.clear();
+
+    await ChatNotificationHandler.clearNotification(
+      'alice',
+      plugin,
+      publishSummary: false,
+    );
+
+    final summaryShows = plugin.shown
+        .where((n) => n.id == ChatNotificationHandler.summaryNotificationId)
+        .toList();
+    expect(summaryShows, isEmpty);
   });
 }

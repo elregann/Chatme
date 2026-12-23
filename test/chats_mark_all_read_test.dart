@@ -16,7 +16,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: depend_on_referenced_packages
 import 'package:flutter_local_notifications/flutter_local_notifications.dart'
-    show AndroidFlutterLocalNotificationsPlugin, AndroidNotificationDetails;
+    show
+        AndroidFlutterLocalNotificationsPlugin,
+        AndroidNotificationDetails,
+        InboxStyleInformation;
 // ignore: depend_on_referenced_packages
 import 'package:flutter_local_notifications_platform_interface/flutter_local_notifications_platform_interface.dart';
 import 'package:hive/hive.dart';
@@ -139,7 +142,8 @@ void main() {
     }
   });
 
-  test('clearing unread count does not republish the group summary', () async {
+  test('clearing unread count refreshes the summary with the remaining chats',
+      () async {
     await Hive.box<Contact>('contacts').put(
       'carol',
       Contact(
@@ -168,16 +172,26 @@ void main() {
 
     await ChatManager.instance.clearUnreadCount('carol');
 
-    expect(notifications.shownIds, isEmpty);
     expect(
       notifications.cancelledIds,
       contains(ChatNotificationHandler.notificationId('carol')),
     );
+    // The summary refreshes silently so the just-read conversation disappears
+    // while the still-unread ones stay visible.
+    expect(notifications.shownIds, [ChatNotificationHandler.summaryNotificationId]);
+    final lines =
+        (notifications.shownDetails.last!.styleInformation! as InboxStyleInformation)
+            .lines;
+    expect(lines, contains('Alice  one'));
+    expect(lines, contains('Bob  two'));
+    expect(lines, isNot(contains('Carol  three')));
   });
 }
 
 class _RecordingNotifications extends AndroidFlutterLocalNotificationsPlugin {
   final List<int> shownIds = <int>[];
+  final List<AndroidNotificationDetails?> shownDetails =
+      <AndroidNotificationDetails?>[];
   final List<int> cancelledIds = <int>[];
 
   @override
@@ -189,6 +203,7 @@ class _RecordingNotifications extends AndroidFlutterLocalNotificationsPlugin {
     String? payload,
   }) async {
     shownIds.add(id);
+    shownDetails.add(notificationDetails);
   }
 
   @override

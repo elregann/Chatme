@@ -561,6 +561,8 @@ class ChatManager {
         // stack key must survive a re-wrap with a different Gift Wrap id.
         messageId: message.id.isNotEmpty ? message.id : dedupKey,
         replyOnly: isMissedCall,
+        // Missed calls must still notify even when chat messages are muted.
+        bypassMute: isMissedCall,
       );
     } catch (e) {
       DebugLogger.log('[Notification] Trigger failed | $e', type: 'ERROR');
@@ -1166,7 +1168,12 @@ class ChatManager {
         newContent: (event['giftWrap'] as Map<String, dynamic>)['content'].toString(),
         newGiftWrapId: event['giftWrapId'].toString(),
       );
-      NotificationHandler.clearNotification(receiverPubkey);
+      // Inline reply: update the notification in place (append "You" line)
+      // instead of clearing it, so the spinner stops but the notification stays.
+      await NotificationHandler.appendReplyMessage(
+        peerPubkey: receiverPubkey,
+        replyText: plaintext,
+      );
 
     } catch (e) {
       DebugLogger.log('[Notification] Reply send failed | $e', type: 'ERROR');

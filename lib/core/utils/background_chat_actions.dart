@@ -10,7 +10,7 @@
 //    item) instead of a shared Hive box.
 
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -53,7 +53,7 @@ class BackgroundChatActions {
       final myPubkey = settingsBox.get('my_pubkey', defaultValue: '') as String;
       if (myPrivkey.isEmpty || myPubkey.isEmpty) return;
 
-      await _forgetNotificationStack(peerPubkey);
+      await forgetNotificationStack(peerPubkey);
 
       final idSet = <String>{};
       idSet.addAll(await BgInbox.takeUnread(peerPubkey));
@@ -124,7 +124,10 @@ class BackgroundChatActions {
       final myPubkey = settingsBox.get('my_pubkey', defaultValue: '') as String;
       if (myPrivkey.isEmpty || myPubkey.isEmpty) return;
 
-      await _forgetNotificationStack(peerPubkey);
+      // Do NOT clear/cancel the notification. Inline reply (RemoteInput,
+      // cancelNotification:false) expects the app to update the same
+      // notification in place with the reply appended (MessagingStyle "You"
+      // line) so the spinner stops without the notification disappearing.
 
       final messageTs = DateTime.now().millisecondsSinceEpoch;
       final chatKey = _chatKey(myPubkey, peerPubkey);
@@ -168,13 +171,18 @@ class BackgroundChatActions {
         jsonEncode(['EVENT', wrappedSelf.giftWrap]),
       ]);
 
-      // Dismiss right away so the inline-reply spinner stops.
+      // Update the notification in place: append the "You" reply message so
+      // the RemoteInput spinner stops and the notification stays visible.
       try {
         final plugin = FlutterLocalNotificationsPlugin();
         await plugin.initialize(const InitializationSettings(
           android: AndroidInitializationSettings('@drawable/ic_stat_chatme'),
         ));
-        await plugin.cancel(ChatNotificationHandler.notificationId(peerPubkey));
+        await ChatNotificationHandler.appendReplyMessage(
+          peerPubkey: peerPubkey,
+          replyText: replyText,
+          plugin: plugin,
+        );
       } catch (_) {}
     } catch (e) {
       debugPrint('[BgChat] Send reply failed | $e');
@@ -189,13 +197,35 @@ class BackgroundChatActions {
   }
 
   /// The chat is being read or replied to, so its notification no longer has
-  /// unread messages to remember. A failure here must not stop the action.
-  static Future<void> _forgetNotificationStack(String peerPubkey) async {
+  /// unread messages to remember. Refresh the grouped summary in the same
+  /// isolate: when the app is closed nothing else will update it, and leaving
+  /// it stale would keep showing a conversation that was just read or replied
+  /// to. A failure here must not stop the action.
+  @visibleForTesting
+  static Future<void> forgetNotificationStack(
+    String peerPubkey, {
+    FlutterLocalNotificationsPlugin? plugin,
+  }) async {
     try {
       await BgInbox.clearStack(peerPubkey);
     } catch (e) {
       debugPrint('[BgChat] Notification stack clear failed | $e');
     }
+
+    final notifier = plugin ?? FlutterLocalNotificationsPlugin();
+    if (plugin == null) {
+      try {
+        await notifier.initialize(const InitializationSettings(
+          android: AndroidInitializationSettings('@drawable/ic_stat_chatme'),
+        ));
+      } catch (e) {
+        debugPrint('[BgChat] Notification init failed | $e');
+      }
+    }
+    await ChatNotificationHandler.showSummaryIfNeeded(
+      notifier,
+      publishSummary: false,
+    );
   }
 
   // Storage v2 key scheme, duplicated from ChatManager (which must not be

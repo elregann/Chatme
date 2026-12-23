@@ -35,8 +35,19 @@ void main() {
     );
   });
 
-  test('the Me avatar grows with the bigger icons', () {
-    expect(RegExp(r'radius: 13,').allMatches(main).length, 2);
+  test('the Me avatar matches the nav icon size', () {
+    expect(
+      RegExp(r'radius: ChatmeNavCapsule\.iconSize / 2,').allMatches(main).length,
+      2,
+    );
+  });
+
+  test('nav icons stay white and never turn to the accent color', () {
+    final start = main.indexOf('Widget _buildBottomNav()');
+    final end = main.indexOf('Widget _buildMeIcon()');
+    final nav = main.substring(start, end);
+    expect(nav.contains('accentPrimary'), isFalse);
+    expect(nav.contains('color: Colors.white'), isTrue);
   });
 
   test('every tab keeps its last item above the capsule', () {

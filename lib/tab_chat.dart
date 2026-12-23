@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'services/app_settings.dart';
 import 'services/chat_drafts.dart';
 import 'services/chatme_toast.dart';
+import 'services/chat_mute_store.dart';
 import 'story/story_manager.dart';
 import 'story/story_prepare_page.dart';
 import 'story/story_strip.dart';
@@ -32,6 +33,7 @@ import 'widgets/user_avatar.dart';
 import 'widgets/chatme_search_bar.dart';
 import 'widgets/chatme_menu.dart';
 import 'widgets/chatme_nav_capsule.dart';
+import 'widgets/mute_chat_dialog.dart';
 import 'ui/contacts/contact_profile.dart';
 import 'tab_calls.dart';
 
@@ -78,6 +80,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   final FocusNode _searchFocusNode = FocusNode();
   final ScrollController _chatScrollController = ScrollController();
   String _searchQuery = "";
+  final Set<String> _selectedPubkeys = <String>{};
   bool _isMarkingAllRead = false;
   bool _isPreparingStory = false;
   bool _isPostingStory = false;
@@ -100,11 +103,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
     };
 
     StoryManager.instance.revision.addListener(_onStoryRevisionChanged);
+    ChatMuteStore.revision.addListener(_onMuteRevisionChanged);
   }
 
   @override
   void dispose() {
     StoryManager.instance.revision.removeListener(_onStoryRevisionChanged);
+    ChatMuteStore.revision.removeListener(_onMuteRevisionChanged);
     _searchController.dispose();
     _searchFocusNode.dispose();
     _chatScrollController.dispose();
@@ -112,6 +117,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   void _onStoryRevisionChanged() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  void _onMuteRevisionChanged() {
     if (!mounted) return;
     setState(() {});
   }
@@ -125,6 +135,72 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   bool get _isChatListAtTop =>
       !_chatScrollController.hasClients || _chatScrollController.offset <= 0;
+
+  bool get _isSelectionMode => _selectedPubkeys.isNotEmpty;
+
+  /// All selected chats are muted. A mixed selection still offers "Mute", so
+  /// this stays true only when every selected peer is muted.
+  bool get _allSelectedMuted =>
+      _isSelectionMode &&
+      _selectedPubkeys.every(
+        (pubkey) => ChatMuteStore.isMuted(pubkey, cleanupExpired: false),
+      );
+
+  void _clearSelection() {
+    if (_selectedPubkeys.isEmpty) return;
+    setState(() => _selectedPubkeys.clear());
+  }
+
+  void _toggleSelection(String pubkey) {
+    setState(() {
+      if (!_selectedPubkeys.remove(pubkey)) {
+        _selectedPubkeys.add(pubkey);
+      }
+    });
+    _searchFocusNode.unfocus();
+  }
+
+  Future<void> _handleMuteAction() async {
+    final peers = _selectedPubkeys.toList();
+    if (peers.isEmpty) return;
+
+    if (_allSelectedMuted) {
+      for (final pubkey in peers) {
+        await ChatMuteStore.unmute(pubkey);
+      }
+      if (mounted) _clearSelection();
+      return;
+    }
+
+    final choice = await showMuteChatDialog(context);
+    if (choice == null || !mounted) return;
+    for (final pubkey in peers) {
+      switch (choice) {
+        case MuteDurationChoice.eightHours:
+          await ChatMuteStore.muteFor(pubkey, const Duration(hours: 8));
+          break;
+        case MuteDurationChoice.oneWeek:
+          await ChatMuteStore.muteFor(pubkey, const Duration(days: 7));
+          break;
+        case MuteDurationChoice.always:
+          await ChatMuteStore.muteForever(pubkey);
+          break;
+      }
+    }
+    if (mounted) _clearSelection();
+  }
+
+  Future<void> _handleDeleteAction() async {
+    final contactsBox = Hive.box<Contact>('contacts');
+    final contacts = _selectedPubkeys
+        .map((pubkey) => contactsBox.get(pubkey))
+        .whereType<Contact>()
+        .toList();
+    if (contacts.isEmpty) return;
+
+    final cleared = await _showDeleteDialog(contacts);
+    if (cleared && mounted) _clearSelection();
+  }
 
   void _onPullDownStart(PointerDownEvent event) {
     if (!_canRevealStoryStrip) return;
@@ -281,12 +357,59 @@ class _ChatsScreenState extends State<ChatsScreen> {
     }
   }
 
+  PreferredSizeWidget _buildSelectionAppBar() {
+    final bool unmute = _allSelectedMuted;
+    return AppBar(
+      centerTitle: false,
+      titleSpacing: 8,
+      leading: IconButton(
+        key: const Key('chat-selection-back'),
+        icon: const Icon(Icons.arrow_back_ios_rounded),
+        onPressed: _clearSelection,
+      ),
+      title: Text(
+        '${_selectedPubkeys.length} selected',
+        style: const TextStyle(
+          fontWeight: FontWeight.w700,
+          fontSize: 18,
+          color: ChatmeColors.textPrimary,
+        ),
+      ),
+      actions: [
+        IconButton(
+          key: const Key('chat-mute-action'),
+          tooltip: unmute ? 'Unmute' : 'Mute',
+          icon: Icon(
+            unmute ? Icons.notifications_active : Icons.notifications_off,
+            color: ChatmeColors.textPrimary,
+          ),
+          onPressed: _handleMuteAction,
+        ),
+        IconButton(
+          key: const Key('chat-delete-action'),
+          tooltip: 'Delete',
+          icon: const Icon(
+            Icons.delete_outline,
+            color: ChatmeColors.textPrimary,
+          ),
+          onPressed: _handleDeleteAction,
+        ),
+      ],
+      elevation: 0,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return PopScope(
+      canPop: !_isSelectionMode,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _clearSelection();
+      },
+      child: GestureDetector(
       onTap: () => _searchFocusNode.unfocus(),
       child: Scaffold(
-        appBar: AppBar(
+        appBar: _isSelectionMode ? _buildSelectionAppBar() : AppBar(
           centerTitle: false,
           titleSpacing: 16,
           title: const Text(
@@ -355,9 +478,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
               focusNode: _searchFocusNode,
               hintText: 'Search contact or messages',
               onChanged: (val) {
+                _clearSelection();
                 setState(() => _searchQuery = val.toLowerCase());
               },
-              onClear: () => setState(() => _searchQuery = ""),
+              onClear: () {
+                _clearSelection();
+                setState(() => _searchQuery = "");
+              },
             ),
             ValueListenableBuilder<CallState>(
               valueListenable: CallManager.instance.callStateNotifier,
@@ -580,6 +707,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           ],
         ),
       ),
+      ),
     );
   }
 
@@ -641,6 +769,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
   Widget _buildContactItem(Contact contact, ChatMessage? lastMsg) {
     final myPubkey = AppSettings.instance.myPubkey;
     final String displayName = AppSettings.getContactDisplayName(contact);
+    final bool isSelected = _selectedPubkeys.contains(contact.pubkey);
+    // No cleanup here: a build must not bump the revision it is listening to.
+    final bool isMuted =
+        ChatMuteStore.isMuted(contact.pubkey, cleanupExpired: false);
 
     final isMe = lastMsg?.senderPubkey == myPubkey;
     final String? draft = ChatDrafts.read(contact.pubkey);
@@ -678,25 +810,54 @@ class _ChatsScreenState extends State<ChatsScreen> {
     }
 
     return ListTile(
-      leading: GestureDetector(
-        onTap: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (context) => ContactProfilePage(
-                contact: contact,
-                relayManager: widget.relayManager,
+      leading: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          GestureDetector(
+            onTap: () {
+              if (_isSelectionMode) {
+                _toggleSelection(contact.pubkey);
+                return;
+              }
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => ContactProfilePage(
+                    contact: contact,
+                    relayManager: widget.relayManager,
+                  ),
+                ),
+              );
+            },
+            child: UserAvatar(
+              pubkey: contact.pubkey,
+              name: displayName,
+              radius: 26,
+              relayManager: widget.relayManager,
+            ),
+          ),
+          if (isSelected)
+            Positioned(
+              right: -2,
+              bottom: -2,
+              child: Container(
+                width: 18,
+                height: 18,
+                decoration: const BoxDecoration(
+                  color: ChatmeColors.accentPrimary,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.check_rounded,
+                  size: 13,
+                  color: ChatmeColors.onAccent,
+                ),
               ),
             ),
-          );
-        },
-        child: UserAvatar(
-          pubkey: contact.pubkey,
-          name: displayName,
-          radius: 26,
-          relayManager: widget.relayManager,
-        ),
+        ],
       ),
+      selected: isSelected,
+      selectedTileColor: ChatmeColors.surfaceAction,
       title: Text(
         displayName,
         maxLines: 1,
@@ -741,18 +902,38 @@ class _ChatsScreenState extends State<ChatsScreen> {
             style: const TextStyle(fontSize: 11, color: ChatmeColors.textMuted),
           ),
           const SizedBox(height: 4),
-          if (contact.unreadCount > 0)
-            Badge.count(
-              count: contact.unreadCount,
-              backgroundColor: ChatmeColors.statusDanger,
-              textColor: ChatmeColors.textPrimary,
-            )
-          else
-            const SizedBox(height: 18),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (isMuted)
+                Padding(
+                  padding: EdgeInsets.only(
+                    right: contact.unreadCount > 0 ? 6 : 0,
+                  ),
+                  child: const Icon(
+                    Icons.notifications_off,
+                    size: 18,
+                    color: ChatmeColors.textMuted,
+                  ),
+                ),
+              if (contact.unreadCount > 0)
+                Badge.count(
+                  count: contact.unreadCount,
+                  backgroundColor: ChatmeColors.statusDanger,
+                  textColor: ChatmeColors.textPrimary,
+                )
+              else if (!isMuted)
+                const SizedBox(width: 18, height: 18),
+            ],
+          ),
         ],
       ),
-      onLongPress: () => _showDeleteDialog(contact),
+      onLongPress: () => _toggleSelection(contact.pubkey),
       onTap: () {
+        if (_isSelectionMode) {
+          _toggleSelection(contact.pubkey);
+          return;
+        }
         Navigator.push(
           context,
           MaterialPageRoute(
@@ -838,26 +1019,36 @@ class _ChatsScreenState extends State<ChatsScreen> {
     );
   }
 
-  Future<void> _showDeleteDialog(Contact contact) async {
+  Future<void> _clearChatFor(Contact contact) async {
+    final myPubkey = AppSettings.instance.myPubkey;
+    final chatKey = ChatManager.instance.getChatKey(myPubkey, contact.pubkey);
+    await ChatManager.instance.deleteChatHistory(chatKey);
+    ChatDrafts.clear(contact.pubkey);
+    if (!contact.isSaved) {
+      await Hive.box<Contact>('contacts').delete(contact.pubkey);
+    }
+  }
+
+  Future<bool> _showDeleteDialog(List<Contact> contacts) async {
+    if (contacts.isEmpty) return false;
+    final names =
+        contacts.map(AppSettings.getContactDisplayName).join(', ');
     final confirmed = await showConfirmDialog(
       context,
       title: 'Clear chat history?',
       message:
-          'All messages with ${contact.name} will be permanently deleted. This action cannot be undone.',
+          'All messages with $names will be permanently deleted. This action cannot be undone.',
       confirmLabel: 'Delete all',
     );
 
     if (confirmed) {
-      final myPubkey = AppSettings.instance.myPubkey;
-      final chatKey = ChatManager.instance.getChatKey(myPubkey, contact.pubkey);
-      await ChatManager.instance.deleteChatHistory(chatKey);
-      ChatDrafts.clear(contact.pubkey);
-      if (!contact.isSaved) {
-        await Hive.box<Contact>('contacts').delete(contact.pubkey);
+      for (final contact in contacts) {
+        await _clearChatFor(contact);
       }
       HapticFeedback.vibrate();
     }
 
     _searchFocusNode.unfocus();
+    return confirmed;
   }
 }

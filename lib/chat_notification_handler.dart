@@ -21,6 +21,7 @@ import 'call_notification_handler.dart';
 import 'calls/call_media_type.dart';
 import 'calls/call_notification_text.dart';
 import 'core/utils/bg_inbox.dart';
+import 'services/chat_mute_store.dart';
 import 'services/identity_secret_store.dart';
 
 /// Background FCM handler for chat (runs in separate isolate).
@@ -95,6 +96,7 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       message: missedCallNotificationText(mediaType),
       showActions: true,
       replyOnly: true,
+      bypassMute: true,
       messageId: eventId,
       pluginInstance: cancelPlugin,
       nameHint: ChatNotificationHandler.pushNameHint(message.data),
@@ -162,7 +164,14 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     }
   }
 
-  // Mark as notified so the foreground handler does not duplicate
+  // Mute follows the pubkey authenticated by the Seal, not the untrusted
+  // sender field in the push payload. A muted chat stays quiet, but the unread
+  // marker and dedup flag are still recorded: the message must arrive and show
+  // as unread even while its notification is suppressed.
+  await ChatMuteStore.ensureOpenBackground();
+  final bool messageMuted =
+      ChatMuteStore.isMuted(verifiedSenderPubkey, cleanupExpired: false);
+
   await settingsBox.put('notified_$eventId', true);
 
   if (rumorId.isNotEmpty) {
@@ -172,6 +181,8 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       debugPrint('[BgFcm] record failed | $e');
     }
   }
+
+  if (messageMuted) return;
 
   final plugin = FlutterLocalNotificationsPlugin();
   await plugin.initialize(const InitializationSettings(
@@ -187,6 +198,7 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       rumorId: rumorId,
       eventId: eventId,
     ),
+    mutePeerPubkey: verifiedSenderPubkey,
     pluginInstance: plugin,
     nameHint: ChatNotificationHandler.pushNameHint(message.data),
     avatarHint: ChatNotificationHandler.pushAvatarHint(message.data),
@@ -285,7 +297,9 @@ class ChatNotificationHandler {
 
     // The FCM event id is a fresh Gift Wrap id on every retry; the Rumor id
     // inside it is what identifies the message for the notification stack.
+    // Prefer the Seal-authenticated sender for mute checks when available.
     String rumorId = '';
+    String verifiedSenderPubkey = senderPubkey;
     if (ephemeralPubkey.isNotEmpty && ciphertext.isNotEmpty) {
       try {
         final settingsBox = Hive.box('settings');
@@ -303,6 +317,9 @@ class ChatNotificationHandler {
             receiverPubkey: myPubkey,
           );
           rumorId = result.rumorId;
+          if (result.senderPubkey.isNotEmpty) {
+            verifiedSenderPubkey = result.senderPubkey;
+          }
         }
       } catch (_) {}
     }
@@ -325,6 +342,7 @@ class ChatNotificationHandler {
           rumorId: rumorId,
           eventId: eventId,
         ),
+        mutePeerPubkey: verifiedSenderPubkey,
         pluginInstance: plugin,
         nameHint: pushNameHint(message.data),
         avatarHint: pushAvatarHint(message.data),
@@ -378,16 +396,28 @@ class ChatNotificationHandler {
     required String messageId,
     bool showActions = true,
     bool replyOnly = false,
+    bool bypassMute = false,
+    String? mutePeerPubkey,
     FlutterLocalNotificationsPlugin? pluginInstance,
     String? nameHint,
     String? avatarHint,
   }) async {
-    if (shouldSuppressNotification(senderPubkey)) {
+    final peerPubkey = mutePeerPubkey ?? senderPubkey;
+    if (shouldSuppressNotification(peerPubkey)) {
       return;
     }
+    if (!bypassMute) {
+      await ChatMuteStore.ensureOpenBackground();
+      if (ChatMuteStore.isMuted(peerPubkey, cleanupExpired: false)) {
+        return;
+      }
+    }
 
+    // The push payload's senderPubkey is untrusted. Once the Seal has
+    // authenticated the sender, the whole notification (stack, id, payload
+    // used by Mark as Read / Reply, and shortcut) belongs to that peer.
     final profile = await NotificationProfile.resolve(
-      senderPubkey,
+      peerPubkey,
       nameHint: nameHint,
       avatarHint: avatarHint,
     );
@@ -396,7 +426,7 @@ class ChatNotificationHandler {
         ? ByteArrayAndroidIcon(profile.avatarPng!)
         : null;
 
-    final int notifId = notificationId(senderPubkey);
+    final int notifId = notificationId(peerPubkey);
 
     final NotificationEntry entry = NotificationEntry(
       sender: displayName,
@@ -404,7 +434,7 @@ class ChatNotificationHandler {
       timeMs: DateTime.now().millisecondsSinceEpoch,
     );
     final List<NotificationEntry> stack = await _stackWith(
-      senderPubkey,
+      peerPubkey,
       messageId.isNotEmpty ? messageId : '${entry.timeMs}',
       entry,
     );
@@ -413,12 +443,14 @@ class ChatNotificationHandler {
         .map((item) => Message(
               item.message,
               DateTime.fromMillisecondsSinceEpoch(item.timeMs),
-              Person(
-                name: item.sender,
-                key: senderPubkey,
-                important: false,
-                icon: avatarIcon,
-              ),
+              item.isMe
+                  ? null
+                  : Person(
+                      name: item.sender,
+                      key: peerPubkey,
+                      important: false,
+                      icon: avatarIcon,
+                    ),
             ))
         .toList();
 
@@ -429,7 +461,7 @@ class ChatNotificationHandler {
     );
 
     await ShortcutHelper.pushConversationShortcut(
-      id: senderPubkey,
+      id: peerPubkey,
       name: displayName,
       avatarBytes: profile.avatarPng,
     );
@@ -467,7 +499,7 @@ class ChatNotificationHandler {
       groupKey: groupKey,
       icon: '@drawable/ic_stat_chatme',
       color: ChatmeColors.notificationAccent,
-      shortcutId: 'chat_shortcut_$senderPubkey',
+      shortcutId: 'chat_shortcut_$peerPubkey',
       autoCancel: true,
       ongoing: false,
       onlyAlertOnce: false,
@@ -482,7 +514,7 @@ class ChatNotificationHandler {
     if (pluginInstance != null) {
       try {
         await pluginInstance.show(notifId, displayName, message, details,
-            payload: senderPubkey);
+            payload: peerPubkey);
       } catch (e) {
         debugPrint('[Notification] Show failed | $e');
       }
@@ -526,8 +558,9 @@ class ChatNotificationHandler {
   /// the only ones that alert.
   ///
   /// When [publishSummary] is false, stale summaries are still removed but an
-  /// existing grouped summary is left untouched. Room entry uses this so the
-  /// header is not shown again as if a new message had arrived.
+  /// empty one is never published over a single remaining conversation.
+  /// Existing grouped summaries for 2+ conversations are refreshed so a cleared
+  /// room does not leave stale lines behind.
   static Future<void> showSummaryIfNeeded(
     FlutterLocalNotificationsPlugin plugin, {
     bool publishSummary = true,
@@ -550,9 +583,19 @@ class ChatNotificationHandler {
       return;
     }
 
-    // Room entry only clears a conversation. It must not bring the grouped
-    // header back as if a new notification had arrived.
-    if (!publishSummary) return;
+    if (!publishSummary) {
+      // Opening a room should not re-alert, but it must not leave an old
+      // grouped summary showing a conversation the user already read.
+      // Refresh only when a summary is already active; if we cannot tell,
+      // fall through to a silent refresh rather than leaving stale content.
+      try {
+        final active = await plugin.getActiveNotifications();
+        final hasSummary = active.any((n) => n.id == summaryNotificationId);
+        if (!hasSummary) return;
+      } catch (_) {
+        // Fall through to a silent refresh.
+      }
+    }
 
     final preview = NotificationSummary.previewFor(latest);
     if (preview == null) return;
@@ -586,6 +629,136 @@ class ChatNotificationHandler {
       );
     } catch (e) {
       debugPrint('[Notification] Summary show failed | $e');
+    }
+  }
+
+  /// Appends the user's inline reply to the existing chat notification and
+  /// updates it in place (same notification id). This stops the Android
+  /// RemoteInput spinner while keeping the notification visible with a "You"
+  /// line, matching MessagingStyle direct-reply behavior. No cancel, no stack
+  /// clear. Does nothing when the notification is no longer in the panel, so a
+  /// dismissed or already read chat is not brought back by a late reply.
+  static Future<void> appendReplyMessage({
+    required String peerPubkey,
+    required String replyText,
+    FlutterLocalNotificationsPlugin? plugin,
+  }) async {
+    final notifier = plugin ?? FlutterLocalNotificationsPlugin();
+    if (plugin == null) {
+      try {
+        await notifier.initialize(const InitializationSettings(
+          android: AndroidInitializationSettings('@drawable/ic_stat_chatme'),
+        ));
+      } catch (e) {
+        debugPrint('[Notification] Reply-update init failed | $e');
+      }
+    }
+
+    final int notifId = notificationId(peerPubkey);
+    try {
+      final active = await notifier.getActiveNotifications();
+      if (!active.any((n) => n.id == notifId)) return;
+    } catch (e) {
+      debugPrint('[Notification] Reply-update active check failed | $e');
+    }
+
+    List<NotificationEntry> stack;
+    try {
+      stack = await BgInbox.stackOf(peerPubkey);
+    } catch (e) {
+      debugPrint('[Notification] Reply-update read failed | $e');
+      stack = const [];
+    }
+
+    final entry = NotificationEntry(
+      sender: 'You',
+      message: replyText,
+      timeMs: DateTime.now().millisecondsSinceEpoch,
+      isMe: true,
+    );
+    try {
+      await BgInbox.addToStack(
+        peerPubkey,
+        'reply_${entry.timeMs}',
+        entry,
+      );
+      stack = await BgInbox.stackOf(peerPubkey);
+    } catch (e) {
+      debugPrint('[Notification] Reply-update stack failed | $e');
+      stack = [...stack, entry];
+    }
+
+    final profile = await NotificationProfile.resolve(peerPubkey);
+    final String displayName = profile.name;
+    final ByteArrayAndroidIcon? avatarIcon = profile.avatarPng != null
+        ? ByteArrayAndroidIcon(profile.avatarPng!)
+        : null;
+
+    final List<Message> styleMessages = stack
+        .map((item) => Message(
+              item.message,
+              DateTime.fromMillisecondsSinceEpoch(item.timeMs),
+              item.isMe
+                  ? null
+                  : Person(
+                      name: item.sender,
+                      key: peerPubkey,
+                      important: false,
+                      icon: avatarIcon,
+                    ),
+            ))
+        .toList();
+
+    final messagingStyle = MessagingStyleInformation(
+      const Person(name: 'You', key: 'me'),
+      groupConversation: false,
+      messages: styleMessages,
+    );
+
+    const AndroidNotificationAction replyAction = AndroidNotificationAction(
+      replyActionId,
+      'Reply',
+      inputs: [AndroidNotificationActionInput(label: 'Message')],
+      showsUserInterface: false,
+      cancelNotification: false,
+    );
+    const AndroidNotificationAction markReadAction = AndroidNotificationAction(
+      markReadActionId,
+      'Mark as Read',
+      showsUserInterface: false,
+      cancelNotification: true,
+    );
+
+    final androidDetails = AndroidNotificationDetails(
+      channelId,
+      channelName,
+      channelDescription: channelDescription,
+      importance: Importance.high,
+      priority: Priority.high,
+      category: AndroidNotificationCategory.message,
+      visibility: NotificationVisibility.private,
+      styleInformation: messagingStyle,
+      actions: const [replyAction, markReadAction],
+      groupKey: groupKey,
+      icon: '@drawable/ic_stat_chatme',
+      color: ChatmeColors.notificationAccent,
+      shortcutId: 'chat_shortcut_$peerPubkey',
+      autoCancel: true,
+      ongoing: false,
+      onlyAlertOnce: true,
+      groupAlertBehavior: GroupAlertBehavior.children,
+    );
+
+    try {
+      await notifier.show(
+        notifId,
+        displayName,
+        stack.last.message,
+        NotificationDetails(android: androidDetails),
+        payload: peerPubkey,
+      );
+    } catch (e) {
+      debugPrint('[Notification] Reply-update show failed | $e');
     }
   }
 

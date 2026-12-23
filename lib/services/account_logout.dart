@@ -116,6 +116,9 @@ class AccountLogout {
     await _guard('clear drafts', () async {
       if (Hive.isBoxOpen('drafts')) await Hive.box<String>('drafts').clear();
     });
+    await _guard('clear chat mutes', () async {
+      if (Hive.isBoxOpen('chat_mutes')) await Hive.box<int>('chat_mutes').clear();
+    });
     await _guard('clear chat_msgs', () async {
       if (Hive.isBoxOpen('chat_msgs')) {
         await Hive.box<ChatMessage>('chat_msgs').clear();

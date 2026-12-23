@@ -149,6 +149,7 @@ void main() async {
     ProfileMetaStore.watchContactDeletions(Hive.box<Contact>('contacts'));
     await Hive.openBox('chats');
     await Hive.openBox<String>('drafts');
+    await Hive.openBox<int>('chat_mutes');
     await Hive.openBox<ChatMessage>('chat_msgs');
     await Hive.openBox<String>('profile_pictures');
     await Hive.openBox('profile_meta');
@@ -1317,7 +1318,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
                   child: const Icon(
                     Remix.chat_3_line,
                     size: ChatmeNavCapsule.iconSize,
-                    color: ChatmeColors.textPrimary,
+                    color: Colors.white,
                   )),
               selectedIcon: Badge(
                   label: Text(
@@ -1329,7 +1330,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
                   child: const Icon(
                     Remix.chat_3_fill,
                     size: ChatmeNavCapsule.iconSize,
-                    color: ChatmeColors.accentPrimary,
+                    color: Colors.white,
                   )),
             ),
             const ChatmeNavCapsuleItem(
@@ -1337,12 +1338,12 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
               icon: Icon(
                 Remix.contacts_line,
                 size: ChatmeNavCapsule.iconSize,
-                color: ChatmeColors.textPrimary,
+                color: Colors.white,
               ),
               selectedIcon: Icon(
                 Remix.contacts_fill,
                 size: ChatmeNavCapsule.iconSize,
-                color: ChatmeColors.accentPrimary,
+                color: Colors.white,
               ),
             ),
             const ChatmeNavCapsuleItem(
@@ -1350,12 +1351,12 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
               icon: Icon(
                 Icons.explore_outlined,
                 size: ChatmeNavCapsule.iconSize,
-                color: ChatmeColors.textPrimary,
+                color: Colors.white,
               ),
               selectedIcon: Icon(
                 Icons.explore,
                 size: ChatmeNavCapsule.iconSize,
-                color: ChatmeColors.accentPrimary,
+                color: Colors.white,
               ),
             ),
             ChatmeNavCapsuleItem(
@@ -1385,7 +1386,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
 
         if (hasLocalPhoto) {
           return CircleAvatar(
-            radius: 13,
+            radius: ChatmeNavCapsule.iconSize / 2,
             backgroundImage: FileImage(File(photoPath)),
           );
         }
@@ -1393,7 +1394,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         return UserAvatar(
           pubkey: settings.myPubkey,
           name: settings.myName.isNotEmpty ? settings.myName : null,
-          radius: 13,
+          radius: ChatmeNavCapsule.iconSize / 2,
           relayManager: widget.relayManager,
         );
       },
