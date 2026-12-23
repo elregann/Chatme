@@ -2371,7 +2371,7 @@ class RelayManager {
 
       if (myPubkey.isEmpty || myPrivkey.isEmpty) return;
 
-      final wrapped = await Nip17.wrap(
+      final wrapped = await Nip17Isolate.wrap(
         plaintext: status,
         senderPrivkey: myPrivkey,
         senderPubkey: myPubkey,
