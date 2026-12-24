@@ -17,6 +17,7 @@ import 'services/app_settings.dart';
 import 'services/chat_drafts.dart';
 import 'services/chatme_toast.dart';
 import 'services/chat_mute_store.dart';
+import 'services/global_people_search.dart';
 import 'story/story_manager.dart';
 import 'story/story_prepare_page.dart';
 import 'story/story_strip.dart';
@@ -29,6 +30,7 @@ import 'core/theme/chatme_colors.dart';
 import 'core/utils/time_utils.dart';
 import 'core/utils/duration_utils.dart';
 import 'core/utils/debug_logger.dart';
+import 'core/utils/key_utils.dart';
 import 'widgets/user_avatar.dart';
 import 'widgets/chatme_search_bar.dart';
 import 'widgets/chatme_menu.dart';
@@ -68,8 +70,13 @@ Future<void> markAllChatsAsRead(RelayManager relayManager) async {
 
 class ChatsScreen extends StatefulWidget {
   final RelayManager relayManager;
+  final GlobalPeopleSearch? globalPeopleSearch;
 
-  const ChatsScreen({super.key, required this.relayManager});
+  const ChatsScreen({
+    super.key,
+    required this.relayManager,
+    this.globalPeopleSearch,
+  });
 
   @override
   State<ChatsScreen> createState() => _ChatsScreenState();
@@ -82,6 +89,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
   String _searchQuery = "";
   final Set<String> _selectedPubkeys = <String>{};
   bool _isMarkingAllRead = false;
+  late final GlobalPeopleSearch _globalPeopleSearch;
+  late final bool _ownsGlobalPeopleSearch;
+  bool _showAllGlobalPeople = false;
   bool _isPreparingStory = false;
   bool _isPostingStory = false;
   bool _storyStripRevealed = false;
@@ -104,12 +114,21 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
     StoryManager.instance.revision.addListener(_onStoryRevisionChanged);
     ChatMuteStore.revision.addListener(_onMuteRevisionChanged);
+    _ownsGlobalPeopleSearch = widget.globalPeopleSearch == null;
+    _globalPeopleSearch = widget.globalPeopleSearch ?? GlobalPeopleSearch();
+    _globalPeopleSearch.addListener(_onGlobalPeopleChanged);
+  }
+
+  void _onGlobalPeopleChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     StoryManager.instance.revision.removeListener(_onStoryRevisionChanged);
     ChatMuteStore.revision.removeListener(_onMuteRevisionChanged);
+    _globalPeopleSearch.removeListener(_onGlobalPeopleChanged);
+    if (_ownsGlobalPeopleSearch) _globalPeopleSearch.dispose();
     _searchController.dispose();
     _searchFocusNode.dispose();
     _chatScrollController.dispose();
@@ -479,11 +498,19 @@ class _ChatsScreenState extends State<ChatsScreen> {
               hintText: 'Search contact or messages',
               onChanged: (val) {
                 _clearSelection();
-                setState(() => _searchQuery = val.toLowerCase());
+                setState(() {
+                  _searchQuery = val.toLowerCase();
+                  _showAllGlobalPeople = false;
+                });
+                _globalPeopleSearch.schedule(_searchQuery);
               },
               onClear: () {
                 _clearSelection();
-                setState(() => _searchQuery = "");
+                setState(() {
+                  _searchQuery = "";
+                  _showAllGlobalPeople = false;
+                });
+                _globalPeopleSearch.schedule('');
               },
             ),
             ValueListenableBuilder<CallState>(
@@ -582,9 +609,15 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       chatPreviews.sort((a, b) =>
                           (b['time'] as int).compareTo(a['time'] as int));
 
+                      final globalResults = _globalPeopleSearch.results;
+                      final showGlobalSection = _searchQuery.trim().length >= 2 &&
+                          (_globalPeopleSearch.isSearching ||
+                              globalResults.isNotEmpty);
+
                       if (chatPreviews.isEmpty &&
                           filteredSavedContacts.isEmpty &&
-                          messageResults.isEmpty) {
+                          messageResults.isEmpty &&
+                          !showGlobalSection) {
                         return _searchQuery.isEmpty
                             ? _buildEmptyState()
                             : _buildNoResultState();
@@ -598,6 +631,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         keyboardDismissBehavior:
                             ScrollViewKeyboardDismissBehavior.onDrag,
                         children: [
+                          if (showGlobalSection)
+                            ..._buildGlobalPeopleSection(globalResults),
                           // Contacts section (search only)
                           if (_searchQuery.isNotEmpty &&
                               filteredSavedContacts.isNotEmpty) ...[
@@ -707,6 +742,143 @@ class _ChatsScreenState extends State<ChatsScreen> {
           ],
         ),
       ),
+      ),
+    );
+  }
+
+  /// Shared typography with the CONTACTS rows shown while searching Chats.
+  static TextStyle _contactTitleStyle(BuildContext context) => TextStyle(
+        fontWeight: FontWeight.bold,
+        fontSize: 16,
+        color: Theme.of(context).iconTheme.color,
+      );
+
+  static const TextStyle _contactTimeStyle = TextStyle(
+    fontSize: 11,
+    color: ChatmeColors.textMuted,
+  );
+
+  List<Widget> _buildGlobalPeopleSection(
+    List<Map<String, String>> results,
+  ) {
+    final visible = _showAllGlobalPeople ? results : results.take(3).toList();
+    final canToggle = results.length > 3;
+    const headerStyle = TextStyle(
+      color: ChatmeColors.textMuted,
+      fontWeight: FontWeight.bold,
+      fontSize: 11,
+      letterSpacing: 1.2,
+    );
+
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text("GLOBAL SEARCH", style: headerStyle),
+            if (canToggle)
+              GestureDetector(
+                onTap: () => setState(
+                    () => _showAllGlobalPeople = !_showAllGlobalPeople),
+                behavior: HitTestBehavior.opaque,
+                child: Text(
+                  _showAllGlobalPeople ? 'Show less' : 'Show more',
+                  style: _contactTimeStyle,
+                ),
+              ),
+          ],
+        ),
+      ),
+      if (_globalPeopleSearch.isSearching && results.isEmpty)
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 1.5),
+              ),
+              SizedBox(width: 10),
+              Text('Searching...',
+                  style:
+                      TextStyle(color: ChatmeColors.textMuted, fontSize: 12)),
+            ],
+          ),
+        )
+      else ...[
+        ...visible.map((res) => ListTile(
+              leading: UserAvatar(
+                pubkey: res['pubkey'] ?? '',
+                name: res['username'],
+                radius: 26,
+                relayManager: widget.relayManager,
+              ),
+              title: Text(
+                res['username'] ?? '',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: _contactTitleStyle(context),
+              ),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _buildPreviewText(
+                        draft: null,
+                        text: AppSettings.formatDisplayName(
+                            res['pubkey'] ?? ''),
+                        isMissedCall: false,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              onTap: () => _openGlobalPerson(res),
+            )),
+        if (_globalPeopleSearch.isSearching)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 1.5),
+                ),
+                SizedBox(width: 10),
+                Text('Searching more...',
+                    style: TextStyle(
+                        color: ChatmeColors.textMuted, fontSize: 12)),
+              ],
+            ),
+          ),
+      ],
+      const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 16),
+        child: Divider(height: 1, thickness: 0.1),
+      ),
+    ];
+  }
+
+  void _openGlobalPerson(Map<String, String> res) {
+    _searchFocusNode.unfocus();
+    final normalizedPubkey = KeyUtils.normalizeToHex(res['pubkey']!);
+    final tempContact = Contact.fromSearchResult(
+      pubkey: normalizedPubkey,
+      name: res['username']!,
+      source: res['source'] ?? 'Nostr',
+      isSaved: false,
+    );
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ChatDetailScreen(
+          contact: tempContact,
+          relayManager: widget.relayManager,
+        ),
       ),
     );
   }
@@ -862,11 +1034,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         displayName,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontWeight: FontWeight.bold,
-          fontSize: 16,
-          color: Theme.of(context).iconTheme.color,
-        ),
+        style: _contactTitleStyle(context),
       ),
       subtitle: Padding(
         padding: const EdgeInsets.only(top: 4),
@@ -899,7 +1067,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           Text(
             TimeUtils.formatTimeHumanized(
                 lastMsg?.timestamp ?? contact.lastChatTime),
-            style: const TextStyle(fontSize: 11, color: ChatmeColors.textMuted),
+            style: _contactTimeStyle,
           ),
           const SizedBox(height: 4),
           Row(

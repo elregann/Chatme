@@ -7,16 +7,14 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'room_chat.dart';
 import 'relay_manager.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
-import 'dart:convert';
 import 'models/contact.dart';
 import 'core/theme/chatme_colors.dart';
 import 'core/utils/debug_logger.dart';
 import 'core/utils/key_utils.dart';
 import 'services/app_settings.dart';
 import 'services/chatme_toast.dart';
+import 'services/global_people_search.dart';
 import 'services/profile_meta_store.dart';
-import 'services/profile_search_service.dart';
 import 'ui/contacts/add_contact.dart';
 import 'widgets/chatme_menu.dart';
 import 'widgets/chatme_nav_capsule.dart';
@@ -38,121 +36,26 @@ class _ContactsScreenState extends State<ContactsScreen> {
   final FocusNode _searchFocusNode = FocusNode();
   String _searchQuery = "";
 
-  List<Map<String, String>> _globalSearchResults = [];
-  bool _isSearchingGlobal = false;
-  Timer? _debounce;
+  late final GlobalPeopleSearch _globalPeopleSearch;
 
-  final ProfileSearchService _profileSearch = ProfileSearchService();
-  int _searchGeneration = 0;
+  @override
+  void initState() {
+    super.initState();
+    _globalPeopleSearch = GlobalPeopleSearch();
+    _globalPeopleSearch.addListener(_onGlobalPeopleChanged);
+  }
+
+  void _onGlobalPeopleChanged() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void dispose() {
-    _debounce?.cancel();
-    _profileSearch.cancel();
+    _globalPeopleSearch.removeListener(_onGlobalPeopleChanged);
+    _globalPeopleSearch.dispose();
     _searchController.dispose();
     _searchFocusNode.dispose();
     super.dispose();
-  }
-
-  Future<void> _searchGlobalUser(String query) async {
-    final text = query.trim();
-    final generation = ++_searchGeneration;
-    _profileSearch.cancel();
-
-    if (text.length < 2) {
-      setState(() {
-        _globalSearchResults = [];
-        _isSearchingGlobal = false;
-      });
-      return;
-    }
-
-    setState(() {
-      _isSearchingGlobal = true;
-      _globalSearchResults = [];
-    });
-
-    var chatmeRows = <Map<String, String>>[];
-    var nostrRows = <Map<String, String>>[];
-
-    // Chatme names come first, then the wider ecosystem without duplicates.
-    void publish() {
-      if (!mounted || generation != _searchGeneration) return;
-      final seen = <String>{};
-      final merged = <Map<String, String>>[];
-      for (final row in [...chatmeRows, ...nostrRows]) {
-        final pubkey = KeyUtils.normalizeToHex(row['pubkey'] ?? '');
-        if (pubkey.isEmpty || !seen.add(pubkey)) continue;
-        merged.add(row);
-      }
-      setState(() => _globalSearchResults = merged);
-    }
-
-    Future<void> fromChatme() async {
-      final rows = await _searchChatmeDirectory(text);
-      if (generation != _searchGeneration) return;
-      chatmeRows = rows;
-      publish();
-    }
-
-    Future<void> fromNostr() async {
-      List<ProfileSearchResult> results;
-      try {
-        results = await _profileSearch.search(text);
-      } catch (e) {
-        DebugLogger.log('[Search] Nostr search failed | $e', type: 'ERROR');
-        return;
-      }
-      if (generation != _searchGeneration) return;
-      nostrRows = [
-        for (final result in results)
-          {
-            'username': result.label,
-            'pubkey': result.pubkey,
-            'source': 'Nostr',
-            if (result.nip05 != null) 'nip05': result.nip05!,
-          }
-      ];
-      publish();
-    }
-
-    await Future.wait([fromChatme(), fromNostr()]);
-
-    if (!mounted || generation != _searchGeneration) return;
-    setState(() => _isSearchingGlobal = false);
-  }
-
-  /// The names registered in Chatme's own directory, which is the only place
-  /// the `username@chatme` handles live.
-  Future<List<Map<String, String>>> _searchChatmeDirectory(String query) async {
-    try {
-      final url = Uri.parse(
-          'https://chatme-412d1-default-rtdb.asia-southeast1.firebasedatabase.app/usernames.json');
-      final response = await http.get(url).timeout(const Duration(seconds: 6));
-      if (response.statusCode != 200) return [];
-
-      final data = jsonDecode(response.body);
-      if (data is! Map) return [];
-
-      final results = <Map<String, String>>[];
-      data.forEach((username, pubkey) {
-        if (username is! String) return;
-        if (!username.toLowerCase().contains(query.toLowerCase())) return;
-        results.add({
-          'username': username,
-          'pubkey': pubkey.toString(),
-          'source': 'Chatme',
-        });
-      });
-      results.sort((a, b) => (a['username'] ?? '')
-          .toLowerCase()
-          .compareTo((b['username'] ?? '').toLowerCase()));
-      return results;
-    } catch (e) {
-      DebugLogger.log('[Search] Chatme directory search failed | $e',
-          type: 'ERROR');
-      return [];
-    }
   }
 
   Future<void> _quickAddFromGlobal(Map<String, String> result) async {
@@ -301,14 +204,12 @@ class _ContactsScreenState extends State<ContactsScreen> {
               hintText: 'Search people',
               onChanged: (val) {
                 setState(() => _searchQuery = val.toLowerCase());
-
-                // Debounce 500ms before querying Firebase
-                if (_debounce?.isActive ?? false) _debounce!.cancel();
-                _debounce = Timer(const Duration(milliseconds: 500), () {
-                  _searchGlobalUser(_searchQuery);
-                });
+                _globalPeopleSearch.schedule(_searchQuery);
               },
-              onClear: () => setState(() => _searchQuery = ""),
+              onClear: () {
+                setState(() => _searchQuery = "");
+                _globalPeopleSearch.schedule('');
+              },
             ),
             Expanded(
               child: ValueListenableBuilder<Box<Contact>>(
@@ -348,7 +249,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
                                   fontSize: 11,
                                   letterSpacing: 1.2)),
                         ),
-                        if (_isSearchingGlobal && _globalSearchResults.isEmpty)
+                        if (_globalPeopleSearch.isSearching && _globalPeopleSearch.results.isEmpty)
                           const Center(
                             child: Padding(
                               padding: EdgeInsets.all(12.0),
@@ -359,8 +260,8 @@ class _ContactsScreenState extends State<ContactsScreen> {
                                       strokeWidth: 2)),
                             ),
                           )
-                        else if (_globalSearchResults.isNotEmpty) ...[
-                          ..._globalSearchResults.map((res) => ListTile(
+                        else if (_globalPeopleSearch.results.isNotEmpty) ...[
+                          ..._globalPeopleSearch.results.map((res) => ListTile(
                                 leading: UserAvatar(
                                   pubkey: res['pubkey'] ?? '',
                                   name: res['username'],
@@ -403,7 +304,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
                                   );
                                 },
                               )),
-                          if (_isSearchingGlobal)
+                          if (_globalPeopleSearch.isSearching)
                             const Padding(
                               padding: EdgeInsets.fromLTRB(16, 8, 16, 12),
                               child: Row(
@@ -422,7 +323,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
                                 ],
                               ),
                             ),
-                        ] else if (!_isSearchingGlobal &&
+                        ] else if (!_globalPeopleSearch.isSearching &&
                             _searchQuery.length > 1)
                           const Padding(
                             padding: EdgeInsets.all(16.0),
