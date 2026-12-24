@@ -58,8 +58,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Contacts'), findsOneWidget);
-    expect(find.text('Search people'), findsOneWidget);
-    expect(find.text('Search people by ID or name'), findsNothing);
+    expect(find.text('Search contacts'), findsOneWidget);
+    expect(find.text('GLOBAL SEARCH'), findsNothing);
 
     // A connected call may float over Chats and Calls History, never Contacts.
     final callState = CallManager.instance.callStateNotifier;

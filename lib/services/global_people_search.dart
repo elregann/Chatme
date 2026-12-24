@@ -8,7 +8,7 @@ import '../core/utils/debug_logger.dart';
 import '../core/utils/key_utils.dart';
 import 'profile_search_service.dart';
 
-/// Shared global-people search used by Contacts and Chats search.
+/// Global-people search used by the Chats search bar.
 ///
 /// It merges Chatme directory rows first, then Nostr profile-search rows,
 /// deduping by pubkey. It ignores stale results when the query changes.

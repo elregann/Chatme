@@ -1,7 +1,6 @@
 // tab_contact.dart
 
 import 'widgets/confirm_dialog.dart';
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'room_chat.dart';
@@ -10,10 +9,7 @@ import 'package:flutter/services.dart';
 import 'models/contact.dart';
 import 'core/theme/chatme_colors.dart';
 import 'core/utils/debug_logger.dart';
-import 'core/utils/key_utils.dart';
 import 'services/app_settings.dart';
-import 'services/chatme_toast.dart';
-import 'services/global_people_search.dart';
 import 'services/profile_meta_store.dart';
 import 'ui/contacts/add_contact.dart';
 import 'widgets/chatme_menu.dart';
@@ -36,63 +32,11 @@ class _ContactsScreenState extends State<ContactsScreen> {
   final FocusNode _searchFocusNode = FocusNode();
   String _searchQuery = "";
 
-  late final GlobalPeopleSearch _globalPeopleSearch;
-
-  @override
-  void initState() {
-    super.initState();
-    _globalPeopleSearch = GlobalPeopleSearch();
-    _globalPeopleSearch.addListener(_onGlobalPeopleChanged);
-  }
-
-  void _onGlobalPeopleChanged() {
-    if (mounted) setState(() {});
-  }
-
   @override
   void dispose() {
-    _globalPeopleSearch.removeListener(_onGlobalPeopleChanged);
-    _globalPeopleSearch.dispose();
     _searchController.dispose();
     _searchFocusNode.dispose();
     super.dispose();
-  }
-
-  Future<void> _quickAddFromGlobal(Map<String, String> result) async {
-    final name = result['username'] ?? '';
-    final pubkey = result['pubkey'] ?? '';
-    try {
-      final contactsBox = Hive.box<Contact>('contacts');
-      final normalizedPubkey = KeyUtils.normalizeToHex(pubkey);
-      // Only a Chatme directory row may store a `name@chatme` handle. A NIP-50
-      // result from another client has a profile name, not a Chatme username.
-      final contact = Contact.fromSearchResult(
-        pubkey: normalizedPubkey,
-        name: name,
-        source: result['source'] ?? 'Nostr',
-      );
-      await contactsBox.put(normalizedPubkey, contact);
-
-      await ShortcutHelper.pushConversationShortcut(
-        id: normalizedPubkey,
-        name: contact.displayName,
-        avatarBytes: null,
-      );
-
-      // Fetch the new contact's kind 0 (name, picture, bio) without waiting
-      // for the next launch.
-      widget.relayManager.refreshProfileSubscription();
-
-      HapticFeedback.mediumImpact();
-
-      if (mounted) {
-        ChatmeToast.show('$name added to contacts');
-        _searchController.clear();
-        setState(() => _searchQuery = "");
-      }
-    } catch (e) {
-      DebugLogger.log('[Contact] Quick add failed | $e', type: 'ERROR');
-    }
   }
 
   Future<void> _addContact() async {
@@ -201,15 +145,11 @@ class _ContactsScreenState extends State<ContactsScreen> {
             ChatmeSearchBar(
               controller: _searchController,
               focusNode: _searchFocusNode,
-              hintText: 'Search people',
+              hintText: 'Search contacts',
               onChanged: (val) {
                 setState(() => _searchQuery = val.toLowerCase());
-                _globalPeopleSearch.schedule(_searchQuery);
               },
-              onClear: () {
-                setState(() => _searchQuery = "");
-                _globalPeopleSearch.schedule('');
-              },
+              onClear: () => setState(() => _searchQuery = ""),
             ),
             Expanded(
               child: ValueListenableBuilder<Box<Contact>>(
@@ -227,8 +167,10 @@ class _ContactsScreenState extends State<ContactsScreen> {
                       .toLowerCase()
                       .compareTo(b.displayName.toLowerCase()));
 
-                  if (contacts.isEmpty && _searchQuery.isEmpty) {
-                    return _buildEmptyState();
+                  if (contacts.isEmpty) {
+                    return _searchQuery.isEmpty
+                        ? _buildEmptyState()
+                        : _buildNoResultState();
                   }
 
                   return ListView(
@@ -238,108 +180,6 @@ class _ContactsScreenState extends State<ContactsScreen> {
                     keyboardDismissBehavior:
                         ScrollViewKeyboardDismissBehavior.onDrag,
                     children: [
-                      // Global search results: Chatme first, then Nostr.
-                      if (_searchQuery.length >= 2) ...[
-                        const Padding(
-                          padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
-                          child: Text("GLOBAL SEARCH",
-                              style: TextStyle(
-                                  color: ChatmeColors.textMuted,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 11,
-                                  letterSpacing: 1.2)),
-                        ),
-                        if (_globalPeopleSearch.isSearching && _globalPeopleSearch.results.isEmpty)
-                          const Center(
-                            child: Padding(
-                              padding: EdgeInsets.all(12.0),
-                              child: SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                      strokeWidth: 2)),
-                            ),
-                          )
-                        else if (_globalPeopleSearch.results.isNotEmpty) ...[
-                          ..._globalPeopleSearch.results.map((res) => ListTile(
-                                leading: UserAvatar(
-                                  pubkey: res['pubkey'] ?? '',
-                                  name: res['username'],
-                                  relayManager: widget.relayManager,
-                                ),
-                                title: Text(res['username'] ?? ''),
-                                subtitle: Text(
-                                  AppSettings.formatDisplayName(
-                                      res['pubkey'] ?? ''),
-                                  style: const TextStyle(
-                                      fontFamily: 'monospace', fontSize: 11),
-                                ),
-                                trailing: IconButton(
-                                  icon: Icon(Remix.user_add_line,
-                                      color: Theme.of(context).iconTheme.color),
-                                  onPressed: () {
-                                    _quickAddFromGlobal(res);
-                                  },
-                                ),
-                                onTap: () {
-                                  _searchFocusNode.unfocus();
-
-                                  final normalizedPubkey =
-                                      KeyUtils.normalizeToHex(res['pubkey']!);
-                                  final tempContact = Contact.fromSearchResult(
-                                    pubkey: normalizedPubkey,
-                                    name: res['username']!,
-                                    source: res['source'] ?? 'Nostr',
-                                    isSaved: false,
-                                  );
-
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (context) => ChatDetailScreen(
-                                        contact: tempContact,
-                                        relayManager: widget.relayManager,
-                                      ),
-                                    ),
-                                  );
-                                },
-                              )),
-                          if (_globalPeopleSearch.isSearching)
-                            const Padding(
-                              padding: EdgeInsets.fromLTRB(16, 8, 16, 12),
-                              child: Row(
-                                children: [
-                                  SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 1.5),
-                                  ),
-                                  SizedBox(width: 10),
-                                  Text('Searching more relays...',
-                                      style: TextStyle(
-                                          color: ChatmeColors.textMuted,
-                                          fontSize: 12)),
-                                ],
-                              ),
-                            ),
-                        ] else if (!_globalPeopleSearch.isSearching &&
-                            _searchQuery.length > 1)
-                          const Padding(
-                            padding: EdgeInsets.all(16.0),
-                            child: Text("No users found on Chatme or Nostr",
-                                style: TextStyle(
-                                    color: ChatmeColors.textMuted,
-                                    fontSize: 13)),
-                          )
-                        else
-                          const SizedBox.shrink(),
-                        const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 16),
-                          child: Divider(height: 1, thickness: 0.1),
-                        ),
-                      ],
-
                       const Padding(
                         padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
                         child: Text("MY CONTACTS",
@@ -422,6 +262,20 @@ class _ContactsScreenState extends State<ContactsScreen> {
           SizedBox(height: 20),
           Text('No saved contacts yet',
               style: TextStyle(color: ChatmeColors.textMuted)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNoResultState() {
+    return const Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.search_off_rounded,
+              size: 80, color: ChatmeColors.textSubtle),
+          SizedBox(height: 20),
+          Text('No results', style: TextStyle(color: ChatmeColors.textMuted)),
         ],
       ),
     );
