@@ -25,7 +25,6 @@ import 'story/story_viewer_page.dart';
 import 'package:image_picker/image_picker.dart';
 import 'models/contact.dart';
 import 'models/chat_message.dart';
-import 'models/call_log.dart';
 import 'core/theme/chatme_colors.dart';
 import 'core/utils/time_utils.dart';
 import 'core/utils/duration_utils.dart';
@@ -37,7 +36,6 @@ import 'widgets/chatme_menu.dart';
 import 'widgets/chatme_nav_capsule.dart';
 import 'widgets/mute_chat_dialog.dart';
 import 'ui/contacts/contact_profile.dart';
-import 'tab_calls.dart';
 
 /// Marks every unread chat read with the same recipe as opening a room: one
 /// batched local status write per chat, receipts only for the newest few
@@ -270,33 +268,6 @@ class _ChatsScreenState extends State<ChatsScreen> {
     });
   }
 
-  /// Calls no longer own a bottom tab, so missed calls need their own quiet
-  /// marker. A timestamp in the existing settings box avoids touching the
-  /// Hive CallLog model or any live call state.
-  static const String _callsHistorySeenKey = 'calls_history_seen_at';
-
-  bool _hasUnseenMissedCalls(Box<CallLog> logs) {
-    final seen =
-        Hive.box('settings').get(_callsHistorySeenKey, defaultValue: 0) as int;
-    return logs.values.any((log) => log.isMissed && log.timestamp > seen);
-  }
-
-  Future<void> _openCallsHistory() async {
-    await Hive.box('settings')
-        .put(_callsHistorySeenKey, DateTime.now().millisecondsSinceEpoch);
-    if (!mounted) return;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => CallsScreen(relayManager: widget.relayManager),
-      ),
-    );
-    // A call can land while the history page is open. It was visible there, so
-    // returning must not light the dot again for something already seen.
-    await Hive.box('settings')
-        .put(_callsHistorySeenKey, DateTime.now().millisecondsSinceEpoch);
-    if (mounted) setState(() {});
-  }
-
   Widget _buildHighlightedText(String text, String query) {
     if (query.isEmpty || !text.toLowerCase().contains(query.toLowerCase())) {
       return Text(
@@ -452,33 +423,22 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   ),
                 ),
               ),
-            ValueListenableBuilder<Box<CallLog>>(
-              valueListenable: Hive.box<CallLog>('call_logs').listenable(),
-              builder: (context, logs, _) {
-                return ChatmeMenuButton<String>(
-                  icon: Icon(Icons.more_vert,
-                      color: Theme.of(context).iconTheme.color),
-                  entries: [
-                    const ChatmeMenuEntry(
-                      value: 'mark_all_read',
-                      label: 'Mark all as read',
-                    ),
-                    ChatmeMenuEntry(
-                      value: 'calls_history',
-                      label: 'Calls History',
-                      dot: _hasUnseenMissedCalls(logs),
-                    ),
-                    const ChatmeMenuEntry(
-                      value: 'add_story',
-                      label: 'Add story',
-                    ),
-                  ],
-                  onSelected: (value) {
-                    if (value == 'mark_all_read') _markAllChatsAsRead();
-                    if (value == 'calls_history') _openCallsHistory();
-                    if (value == 'add_story') _addStory();
-                  },
-                );
+            ChatmeMenuButton<String>(
+              icon: Icon(Icons.more_vert,
+                  color: Theme.of(context).iconTheme.color),
+              entries: const [
+                ChatmeMenuEntry(
+                  value: 'mark_all_read',
+                  label: 'Mark all as read',
+                ),
+                ChatmeMenuEntry(
+                  value: 'add_story',
+                  label: 'Add story',
+                ),
+              ],
+              onSelected: (value) {
+                if (value == 'mark_all_read') _markAllChatsAsRead();
+                if (value == 'add_story') _addStory();
               },
             ),
           ],

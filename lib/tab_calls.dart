@@ -15,6 +15,7 @@ import 'core/utils/ui_utils.dart';
 import 'core/utils/time_utils.dart';
 import 'core/utils/key_utils.dart';
 import 'widgets/chatme_menu.dart';
+import 'widgets/chatme_nav_capsule.dart';
 import 'widgets/confirm_dialog.dart';
 import 'widgets/user_avatar.dart';
 
@@ -79,7 +80,6 @@ class _CallsScreenState extends State<CallsScreen> {
   @override
   Widget build(BuildContext context) {
     const bgColor = ChatmeColors.backgroundPrimary;
-    const textPrimary = ChatmeColors.textPrimary;
 
     return Scaffold(
       backgroundColor: bgColor,
@@ -87,19 +87,15 @@ class _CallsScreenState extends State<CallsScreen> {
         backgroundColor: bgColor,
         elevation: 0,
         scrolledUnderElevation: 0,
-        centerTitle: true,
-        title: const Text(
+        centerTitle: false,
+        titleSpacing: 16,
+        title: Text(
           'Calls',
           style: TextStyle(
-            fontWeight: FontWeight.w500,
-            fontSize: 16,
-            color: textPrimary,
+            fontWeight: FontWeight.w800,
+            fontSize: 22,
+            color: Theme.of(context).iconTheme.color,
           ),
-        ),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_rounded,
-              color: textPrimary, size: 18),
-          onPressed: () => Navigator.pop(context),
         ),
         actions: [
           ChatmeMenuButton<String>(
@@ -170,6 +166,9 @@ class _CallsScreenState extends State<CallsScreen> {
                     }
 
                     return ListView.builder(
+                      padding: EdgeInsets.only(
+                        bottom: ChatmeNavInset.of(context),
+                      ),
                       itemCount: logs.length,
                       itemBuilder: (context, index) {
                         final log = logs[index];

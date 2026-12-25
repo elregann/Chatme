@@ -9,6 +9,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'services/account_logout.dart';
 import 'services/app_settings.dart';
 import 'services/chatme_toast.dart';
+import 'tab_discovery.dart';
 import 'core/utils/key_utils.dart';
 import 'ui/profile/security_vault.dart';
 import 'ui/profile/recovery_phrase.dart';
@@ -735,6 +736,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         context,
                         MaterialPageRoute(
                             builder: (context) => const VideoCallQualityPage()),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                ProfileMenuCard(
+                  children: [
+                    ProfileMenuTile(
+                      icon: Icons.explore_outlined,
+                      title: 'Discovery',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (context) => const DiscoveryScreen()),
                       ),
                     ),
                   ],

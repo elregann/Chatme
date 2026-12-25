@@ -10,10 +10,9 @@ import 'data/discovery_apps.dart';
 import 'services/browser_cache.dart';
 import 'ui/discovery/web_app_browser.dart';
 import 'widgets/chatme_menu.dart';
-import 'widgets/chatme_nav_capsule.dart';
 import 'widgets/chatme_search_bar.dart';
 
-/// The Discovery tab: a curated Nostr app directory plus an address bar.
+/// The Discovery page, opened from Me: a curated Nostr app directory plus an address bar.
 ///
 /// Logos are bundled locally, so every row has a real icon without depending
 /// on a remote favicon service. Typing a bare domain opens it over https, an
@@ -108,15 +107,19 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
       onTap: () => _searchFocusNode.unfocus(),
       child: Scaffold(
         appBar: AppBar(
-          centerTitle: false,
-          titleSpacing: 16,
-          title: Text(
+          centerTitle: true,
+          title: const Text(
             'Discovery',
             style: TextStyle(
-              fontWeight: FontWeight.w800,
-              fontSize: 22,
-              color: Theme.of(context).iconTheme.color,
+              fontWeight: FontWeight.w500,
+              fontSize: 16,
+              color: ChatmeColors.textPrimary,
             ),
+          ),
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back_ios_rounded,
+                color: ChatmeColors.textPrimary, size: 18),
+            onPressed: () => Navigator.pop(context),
           ),
           actions: [
             ChatmeMenuButton<String>(
@@ -150,9 +153,6 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
             ),
             Expanded(
               child: ListView.separated(
-                padding: EdgeInsets.only(
-                  bottom: ChatmeNavInset.of(context),
-                ),
                 itemCount: discoveryApps.length,
                 separatorBuilder: (_, __) => const Divider(
                   height: 1,

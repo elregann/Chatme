@@ -16,6 +16,8 @@ import 'services/link_preview_service.dart';
 import 'widgets/user_avatar.dart';
 import 'widgets/root_back_guard.dart';
 import 'widgets/chatme_nav_capsule.dart';
+import 'widgets/count_badge_icon.dart';
+import 'services/missed_calls_seen.dart';
 import 'models/contact.dart';
 import 'models/chat_message.dart';
 import 'models/call_log.dart';
@@ -39,7 +41,7 @@ import 'chat_manager.dart';
 import 'tab_contact.dart';
 import 'tab_profile.dart';
 import 'tab_chat.dart';
-import 'tab_discovery.dart';
+import 'tab_calls.dart';
 import 'call.dart';
 import 'call_manager.dart';
 import 'calls/call_media_type.dart';
@@ -1173,7 +1175,10 @@ class MainScreen extends StatefulWidget {
 }
 
 class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
+  static const int _callsIndex = 1;
+
   int _selectedIndex = 0;
+  int _callsSeenAt = 0;
   bool _keyboardOpen = false;
   late PageController _pageController;
 
@@ -1181,6 +1186,10 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     _pageController = PageController(initialPage: _selectedIndex);
+    if (Hive.isBoxOpen('settings')) {
+      _callsSeenAt = Hive.box('settings')
+          .get(MissedCallsSeen.settingsKey, defaultValue: 0) as int;
+    }
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -1189,6 +1198,23 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     _pageController.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  /// Missed calls count as seen when the Calls tab is opened and again when it
+  /// is left, so a call that lands while it is on screen never badges later.
+  /// This runs on tab changes, not when the page builds, because the PageView
+  /// can build a neighbouring page before the user reaches it.
+  void _selectTab(int index) {
+    if (index == _selectedIndex) return;
+    final touchesCalls = index == _callsIndex || _selectedIndex == _callsIndex;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    setState(() {
+      _selectedIndex = index;
+      if (touchesCalls) _callsSeenAt = nowMs;
+    });
+    if (touchesCalls && Hive.isBoxOpen('settings')) {
+      unawaited(Hive.box('settings').put(MissedCallsSeen.settingsKey, nowMs));
+    }
   }
 
   @override
@@ -1241,11 +1267,11 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
             Positioned.fill(
               child: PageView(
                 controller: _pageController,
-                onPageChanged: (index) => setState(() => _selectedIndex = index),
+                onPageChanged: _selectTab,
                 children: [
                   ChatsScreen(relayManager: widget.relayManager),
+                  CallsScreen(relayManager: widget.relayManager),
                   ContactsScreen(relayManager: widget.relayManager),
-                  const DiscoveryScreen(),
                   ProfileScreen(
                     relayManager: widget.relayManager,
                     onResetComplete: () {
@@ -1298,75 +1324,80 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       valueListenable: Hive.box<Contact>('contacts').listenable(),
       builder: (context, Box<Contact> box, _) {
         final totalUnread = box.values.where((contact) => contact.unreadCount > 0).length;
-        return ChatmeNavCapsule(
-          selectedIndex: _selectedIndex,
-          onSelected: (index) {
-            if (index == _selectedIndex) return;
-            setState(() => _selectedIndex = index);
-            _pageController.jumpToPage(index);
+        return ValueListenableBuilder<Box<CallLog>>(
+          valueListenable: Hive.box<CallLog>('call_logs').listenable(),
+          builder: (context, callBox, _) {
+            final missedCalls = _selectedIndex == _callsIndex
+                ? 0
+                : MissedCallsSeen.unseenCount(callBox.values, _callsSeenAt);
+            return _buildCapsule(totalUnread, missedCalls);
           },
-          items: [
-            ChatmeNavCapsuleItem(
-              label: 'Chats',
-              icon: Badge(
-                  label: Text(
-                    '$totalUnread',
-                    style: const TextStyle(color: ChatmeColors.badgeOnDanger),
-                  ),
-                  backgroundColor: ChatmeColors.badgeDanger,
-                  isLabelVisible: totalUnread > 0,
-                  child: const Icon(
-                    Remix.chat_3_line,
-                    size: ChatmeNavCapsule.iconSize,
-                    color: Colors.white,
-                  )),
-              selectedIcon: Badge(
-                  label: Text(
-                    '$totalUnread',
-                    style: const TextStyle(color: ChatmeColors.badgeOnDanger),
-                  ),
-                  backgroundColor: ChatmeColors.badgeDanger,
-                  isLabelVisible: totalUnread > 0,
-                  child: const Icon(
-                    Remix.chat_3_fill,
-                    size: ChatmeNavCapsule.iconSize,
-                    color: Colors.white,
-                  )),
-            ),
-            const ChatmeNavCapsuleItem(
-              label: 'Contacts',
-              icon: Icon(
-                Remix.contacts_line,
-                size: ChatmeNavCapsule.iconSize,
-                color: Colors.white,
-              ),
-              selectedIcon: Icon(
-                Remix.contacts_fill,
-                size: ChatmeNavCapsule.iconSize,
-                color: Colors.white,
-              ),
-            ),
-            const ChatmeNavCapsuleItem(
-              label: 'Discovery',
-              icon: Icon(
-                Icons.explore_outlined,
-                size: ChatmeNavCapsule.iconSize,
-                color: Colors.white,
-              ),
-              selectedIcon: Icon(
-                Icons.explore,
-                size: ChatmeNavCapsule.iconSize,
-                color: Colors.white,
-              ),
-            ),
-            ChatmeNavCapsuleItem(
-              label: 'Me',
-              icon: _buildMeIcon(),
-              selectedIcon: _buildMeIcon(),
-            ),
-          ],
         );
       },
+    );
+  }
+
+  Widget _buildCapsule(int totalUnread, int missedCalls) {
+    return ChatmeNavCapsule(
+      selectedIndex: _selectedIndex,
+      onSelected: (index) {
+        if (index == _selectedIndex) return;
+        _selectTab(index);
+        _pageController.jumpToPage(index);
+      },
+      items: [
+        ChatmeNavCapsuleItem(
+          label: 'Chats',
+          icon: Badge(
+              label: Text(
+                '$totalUnread',
+                style: const TextStyle(color: ChatmeColors.badgeOnDanger),
+              ),
+              backgroundColor: ChatmeColors.badgeDanger,
+              isLabelVisible: totalUnread > 0,
+              child: const Icon(
+                Remix.chat_3_line,
+                size: ChatmeNavCapsule.iconSize,
+                color: Colors.white,
+              )),
+          selectedIcon: Badge(
+              label: Text(
+                '$totalUnread',
+                style: const TextStyle(color: ChatmeColors.badgeOnDanger),
+              ),
+              backgroundColor: ChatmeColors.badgeDanger,
+              isLabelVisible: totalUnread > 0,
+              child: const Icon(
+                Remix.chat_3_fill,
+                size: ChatmeNavCapsule.iconSize,
+                color: Colors.white,
+              )),
+        ),
+        ChatmeNavCapsuleItem(
+          label: 'Calls',
+          icon: CountBadgeIcon(icon: Icons.phone_outlined, count: missedCalls),
+          selectedIcon:
+              CountBadgeIcon(icon: Icons.phone, count: missedCalls),
+        ),
+        const ChatmeNavCapsuleItem(
+          label: 'Contacts',
+          icon: Icon(
+            Remix.contacts_line,
+            size: ChatmeNavCapsule.iconSize,
+            color: Colors.white,
+          ),
+          selectedIcon: Icon(
+            Remix.contacts_fill,
+            size: ChatmeNavCapsule.iconSize,
+            color: Colors.white,
+          ),
+        ),
+        ChatmeNavCapsuleItem(
+          label: 'Me',
+          icon: _buildMeIcon(),
+          selectedIcon: _buildMeIcon(),
+        ),
+      ],
     );
   }
 

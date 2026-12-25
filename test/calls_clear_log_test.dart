@@ -6,6 +6,7 @@ import 'package:chatme/models/contact.dart';
 import 'package:chatme/relay_manager.dart';
 import 'package:chatme/tab_calls.dart';
 import 'package:chatme/widgets/chatme_menu.dart';
+import 'package:chatme/widgets/chatme_nav_capsule.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: depend_on_referenced_packages
@@ -45,7 +46,7 @@ void main() {
     await Hive.box<Contact>('contacts').clear();
   });
 
-  testWidgets('Calls has a centered secondary-page header, a text-only clear menu and the standard dialog',
+  testWidgets('Calls has a tab header with no back arrow, a text-only clear menu and the standard dialog',
       (tester) async {
     await tester.runAsync(() async {
       await Hive.box<CallLog>('call_logs').put(
@@ -67,20 +68,16 @@ void main() {
 
     expect(find.text('Calls'), findsOneWidget);
     final appBar = tester.widget<AppBar>(find.byType(AppBar).first);
-    expect(appBar.centerTitle, isTrue);
-    expect(appBar.titleSpacing, isNull);
+    expect(appBar.centerTitle, isFalse);
+    expect(appBar.titleSpacing, 16);
     expect(appBar.backgroundColor, ChatmeColors.backgroundPrimary);
     expect(appBar.elevation, 0);
     expect(appBar.scrolledUnderElevation, 0);
 
     final title = tester.widget<Text>(find.text('Calls'));
-    expect(title.style?.fontSize, 16);
-    expect(title.style?.fontWeight, FontWeight.w500);
-    expect(title.style?.color, ChatmeColors.textPrimary);
-
-    final back = tester.widget<Icon>(find.byIcon(Icons.arrow_back_ios_rounded));
-    expect(back.size, 18);
-    expect(back.color, ChatmeColors.textPrimary);
+    expect(title.style?.fontSize, 22);
+    expect(title.style?.fontWeight, FontWeight.w800);
+    expect(find.byIcon(Icons.arrow_back_ios_rounded), findsNothing);
 
     final button = tester.widget<ChatmeMenuButton<String>>(
       find.byType(ChatmeMenuButton<String>),
@@ -104,5 +101,35 @@ void main() {
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(Hive.box<CallLog>('call_logs').length, 1);
+  });
+
+  testWidgets('the Calls list keeps its last row above the nav capsule',
+      (tester) async {
+    await tester.runAsync(() async {
+      await Hive.box<CallLog>('call_logs').put(
+        'c1',
+        CallLog(
+          id: 'c1',
+          peerPubkey: 'peer',
+          peerName: 'Peer',
+          direction: 'incoming',
+          timestamp: 100,
+        ),
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChatmeNavInset(
+          bottom: 90,
+          fabLift: 0,
+          child: CallsScreen(relayManager: RelayManager()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final list = tester.widget<ListView>(find.byType(ListView));
+    expect(list.padding, const EdgeInsets.only(bottom: 90));
   });
 }

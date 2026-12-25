@@ -61,7 +61,7 @@ void main() {
     expect(find.text('Search contacts'), findsOneWidget);
     expect(find.text('GLOBAL SEARCH'), findsNothing);
 
-    // A connected call may float over Chats and Calls History, never Contacts.
+    // A connected call may float over Chats and Calls, never Contacts.
     final callState = CallManager.instance.callStateNotifier;
     final previousState = callState.value;
     addTearDown(() => callState.value = previousState);

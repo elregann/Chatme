@@ -56,7 +56,7 @@ void main() {
     expect(browserHostFromUrl(null), isNull);
   });
 
-  testWidgets('Discovery is a flat list with icons and opens a web app',
+  testWidgets('Discovery is a pushed page with a back arrow and a flat list with icons and opens a web app',
       (tester) async {
     DiscoveryApp? opened;
 
@@ -69,8 +69,8 @@ void main() {
 
     expect(find.text('Discovery'), findsOneWidget);
     final appBar = tester.widget<AppBar>(find.byType(AppBar).first);
-    expect(appBar.centerTitle, isFalse);
-    expect(appBar.titleSpacing, 16);
+    expect(appBar.centerTitle, isTrue);
+    expect(find.byIcon(Icons.arrow_back_ios_rounded), findsOneWidget);
 
     // No category headers anymore.
     for (final label in ['Social', 'Reading', 'Media', 'Tools', 'Games']) {
