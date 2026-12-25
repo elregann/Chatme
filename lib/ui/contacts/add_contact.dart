@@ -251,6 +251,11 @@ class _AddContactPageState extends State<AddContactPage> {
                             lastChatTime: existing?.lastChatTime ?? 0,
                             lastMessage: existing?.lastMessage ?? '',
                             unreadCount: existing?.unreadCount ?? 0,
+                            savedAt: Contact.savedAtOnSave(
+                              wasSaved: existing?.isSaved ?? false,
+                              current: existing?.savedAt ?? 0,
+                              nowMs: DateTime.now().millisecondsSinceEpoch,
+                            ),
                           );
 
                           await contactsBox.put(pubkey, contact);

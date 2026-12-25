@@ -77,6 +77,11 @@ class ContactProfilePage extends StatelessWidget {
           final name = nameController.text.trim();
           if (name.isEmpty) return;
           targetContact.name = name;
+          targetContact.savedAt = Contact.savedAtOnSave(
+            wasSaved: targetContact.isSaved,
+            current: targetContact.savedAt,
+            nowMs: DateTime.now().millisecondsSinceEpoch,
+          );
           targetContact.isSaved = true;
           contactsBox.put(targetContact.pubkey, targetContact).then((_) async {
             await ShortcutHelper.pushConversationShortcut(

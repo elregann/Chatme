@@ -23,6 +23,11 @@ class Contact {
   /// Hive field 6) still deserialize cleanly.
   @HiveField(6) String? globalId;
 
+  /// When this contact was saved to "My Contacts" (ms since epoch). Used for
+  /// "Recent" sort on the Contacts page. 0 for records saved before this field
+  /// existed, so old rows keep a stable fallback order.
+  @HiveField(7, defaultValue: 0) int savedAt;
+
   Contact({
     required this.pubkey,
     required this.name,
@@ -31,7 +36,17 @@ class Contact {
     this.unreadCount = 0,
     this.isSaved = false,
     this.globalId,
+    this.savedAt = 0,
   });
+
+  /// Keeps the original save time only for a contact that is already saved and
+  /// has one; anything else (new, unsaved chat partner, re-added) counts as now.
+  static int savedAtOnSave({
+    required bool wasSaved,
+    required int current,
+    required int nowMs,
+  }) =>
+      wasSaved && current > 0 ? current : nowMs;
 
   /// True when [name] is not a real, user-authored name but a placeholder
   /// (empty, an npub stub, a "User ..." stub, or the raw pubkey). Placeholder

@@ -1,5 +1,7 @@
 // tab_contact.dart
 
+import 'dart:io';
+
 import 'widgets/confirm_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -28,9 +30,45 @@ class ContactsScreen extends StatefulWidget {
 }
 
 class _ContactsScreenState extends State<ContactsScreen> {
+  static const String _sortSettingKey = 'contacts_sort_recent';
+
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   String _searchQuery = "";
+  late bool _sortByRecent;
+
+  @override
+  void initState() {
+    super.initState();
+    _sortByRecent = Hive.isBoxOpen('settings') &&
+        _readSortPreference(Hive.box('settings'));
+  }
+
+  /// Sort choice lives in a small sidecar file beside Hive's settings box so
+  /// toggling it writes synchronously and survives app restarts.
+  static File? _sortPreferenceFile(Box settingsBox) {
+    final path = settingsBox.path;
+    if (path == null || path.isEmpty) return null;
+    return File('${File(path).parent.path}${Platform.pathSeparator}$_sortSettingKey');
+  }
+
+  static bool _readSortPreference(Box settingsBox) {
+    try {
+      final file = _sortPreferenceFile(settingsBox);
+      return file != null &&
+          file.existsSync() &&
+          file.readAsStringSync().trim() == 'recent';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static void _writeSortPreference(Box settingsBox, bool recent) {
+    try {
+      final file = _sortPreferenceFile(settingsBox);
+      file?.writeAsStringSync(recent ? 'recent' : 'az');
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -155,17 +193,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
               child: ValueListenableBuilder<Box<Contact>>(
                 valueListenable: Hive.box<Contact>('contacts').listenable(),
                 builder: (context, box, _) {
-                  // Local filter by search query
-                  final contacts = box.values
-                      .where((c) => c.isSaved == true)
-                      .where((c) =>
-                          _searchQuery.isEmpty ||
-                          c.displayName.toLowerCase().contains(_searchQuery))
-                      .toList();
-
-                  contacts.sort((a, b) => a.displayName
-                      .toLowerCase()
-                      .compareTo(b.displayName.toLowerCase()));
+                  final contacts = _sortedContacts(box);
 
                   if (contacts.isEmpty) {
                     return _searchQuery.isEmpty
@@ -173,25 +201,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
                         : _buildNoResultState();
                   }
 
-                  return ListView(
-                    padding: EdgeInsets.only(
-                      bottom: ChatmeNavInset.of(context),
-                    ),
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
-                    children: [
-                      const Padding(
-                        padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
-                        child: Text("MY CONTACTS",
-                            style: TextStyle(
-                                color: ChatmeColors.textMuted,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 11,
-                                letterSpacing: 1.2)),
-                      ),
-                      ...contacts.map((contact) => _buildContactTile(contact)),
-                    ],
-                  );
+                  return _buildContactList(context, contacts);
                 },
               ),
             ),
@@ -223,17 +233,171 @@ class _ContactsScreenState extends State<ContactsScreen> {
     );
   }
 
+  List<Contact> _sortedContacts(Box<Contact> box) {
+    final contacts = box.values
+        .where((c) => c.isSaved == true)
+        .where((c) =>
+            _searchQuery.isEmpty ||
+            c.displayName.toLowerCase().contains(_searchQuery))
+        .toList();
+
+    int byName(Contact a, Contact b) =>
+        a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase());
+
+    if (_sortByRecent) {
+      contacts.sort((a, b) {
+        final bySaved = b.savedAt.compareTo(a.savedAt);
+        if (bySaved != 0) return bySaved;
+        final byChat = b.lastChatTime.compareTo(a.lastChatTime);
+        return byChat != 0 ? byChat : byName(a, b);
+      });
+    } else {
+      contacts.sort(byName);
+    }
+    return contacts;
+  }
+
+  Map<String, List<Contact>> _groupByLetter(List<Contact> contacts) {
+    final groups = <String, List<Contact>>{};
+    for (final contact in contacts) {
+      final trimmed = contact.displayName.trim();
+      final first = trimmed.isEmpty ? '#' : trimmed[0].toUpperCase();
+      final code = first.codeUnitAt(0);
+      final letter = code >= 65 && code <= 90 ? first : '#';
+      groups.putIfAbsent(letter, () => []).add(contact);
+    }
+    final keys = groups.keys.toList()
+      ..sort((a, b) {
+        if (a == '#') return 1;
+        if (b == '#') return -1;
+        return a.compareTo(b);
+      });
+    final ordered = <String, List<Contact>>{};
+    for (final key in keys) {
+      ordered[key] = groups[key]!;
+    }
+    return ordered;
+  }
+
+  Widget _buildListHeader(int count) {
+    const headerStyle = TextStyle(
+      color: ChatmeColors.textMuted,
+      fontWeight: FontWeight.bold,
+      fontSize: 11,
+      letterSpacing: 1.2,
+    );
+    // Single toggle, same font feel as the previous "Recent" label, no color
+    // change on tap (like Show more/Show less).
+    const toggleStyle = TextStyle(
+      color: ChatmeColors.textMuted,
+      fontWeight: FontWeight.bold,
+      fontSize: 11,
+      letterSpacing: 0.6,
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+      child: Row(
+        children: [
+          const Text('MY CONTACTS', style: headerStyle),
+          const SizedBox(width: 8),
+          Text('$count',
+              style: const TextStyle(
+                color: ChatmeColors.textSubtle,
+                fontWeight: FontWeight.bold,
+                fontSize: 11,
+              )),
+          const Spacer(),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _toggleSort,
+            child: Text(_sortByRecent ? 'A–Z' : 'Recent', style: toggleStyle),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _toggleSort() {
+    final next = !_sortByRecent;
+    setState(() => _sortByRecent = next);
+    if (Hive.isBoxOpen('settings')) {
+      _writeSortPreference(Hive.box('settings'), next);
+    }
+  }
+
+  Widget _buildLetterHeader(String letter) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Text(
+        letter,
+        key: ValueKey('contact-letter-$letter'),
+        style: const TextStyle(
+          color: ChatmeColors.accentStrong,
+          fontWeight: FontWeight.bold,
+          fontSize: 13,
+          letterSpacing: 0.5,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildContactList(BuildContext context, List<Contact> contacts) {
+    final grouped = !_sortByRecent && _searchQuery.isEmpty
+        ? _groupByLetter(contacts)
+        : <String, List<Contact>>{};
+
+    final rows = <Widget>[_buildListHeader(contacts.length)];
+    if (grouped.isEmpty) {
+      for (final contact in contacts) {
+        rows.add(_buildContactTile(contact));
+      }
+    } else {
+      for (final entry in grouped.entries) {
+        rows.add(_buildLetterHeader(entry.key));
+        for (final contact in entry.value) {
+          rows.add(_buildContactTile(contact));
+        }
+      }
+    }
+
+    return ListView(
+      padding: EdgeInsets.only(bottom: ChatmeNavInset.of(context)),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      children: rows,
+    );
+  }
+
   Widget _buildContactTile(Contact contact) {
+    // Matches Chats row layout: avatar 26 + bold 16 name + 14 secondary subtitle.
     return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
       leading: UserAvatar(
         pubkey: contact.pubkey,
         name: contact.displayName,
+        radius: 26,
         relayManager: widget.relayManager,
       ),
-      title: Text(contact.displayName),
-      subtitle: Text(
-        AppSettings.formatDisplayName(contact.pubkey),
-        style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+      title: Text(
+        contact.displayName,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontWeight: FontWeight.bold,
+          fontSize: 16,
+          color: Theme.of(context).iconTheme.color,
+        ),
+      ),
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text(
+          AppSettings.formatDisplayName(contact.pubkey),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 14,
+            color: ChatmeColors.textSecondary,
+          ),
+        ),
       ),
       onTap: () {
         Navigator.push(

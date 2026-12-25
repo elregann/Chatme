@@ -24,13 +24,14 @@ class ContactAdapter extends TypeAdapter<Contact> {
       unreadCount: fields[4] as int,
       isSaved: fields[5] as bool,
       globalId: fields[6] as String?,
+      savedAt: fields[7] == null ? 0 : fields[7] as int,
     );
   }
 
   @override
   void write(BinaryWriter writer, Contact obj) {
     writer
-      ..writeByte(7)
+      ..writeByte(8)
       ..writeByte(0)
       ..write(obj.pubkey)
       ..writeByte(1)
@@ -44,7 +45,9 @@ class ContactAdapter extends TypeAdapter<Contact> {
       ..writeByte(5)
       ..write(obj.isSaved)
       ..writeByte(6)
-      ..write(obj.globalId);
+      ..write(obj.globalId)
+      ..writeByte(7)
+      ..write(obj.savedAt);
   }
 
   @override
