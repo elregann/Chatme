@@ -17,6 +17,7 @@ import 'services/app_settings.dart';
 import 'services/chat_drafts.dart';
 import 'services/chatme_toast.dart';
 import 'services/chat_mute_store.dart';
+import 'services/chat_pin_store.dart';
 import 'services/global_people_search.dart';
 import 'story/story_manager.dart';
 import 'story/story_prepare_page.dart';
@@ -112,6 +113,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
     StoryManager.instance.revision.addListener(_onStoryRevisionChanged);
     ChatMuteStore.revision.addListener(_onMuteRevisionChanged);
+    ChatPinStore.revision.addListener(_onMuteRevisionChanged);
     _ownsGlobalPeopleSearch = widget.globalPeopleSearch == null;
     _globalPeopleSearch = widget.globalPeopleSearch ?? GlobalPeopleSearch();
     _globalPeopleSearch.addListener(_onGlobalPeopleChanged);
@@ -125,6 +127,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   void dispose() {
     StoryManager.instance.revision.removeListener(_onStoryRevisionChanged);
     ChatMuteStore.revision.removeListener(_onMuteRevisionChanged);
+    ChatPinStore.revision.removeListener(_onMuteRevisionChanged);
     _globalPeopleSearch.removeListener(_onGlobalPeopleChanged);
     if (_ownsGlobalPeopleSearch) _globalPeopleSearch.dispose();
     _searchController.dispose();
@@ -203,6 +206,24 @@ class _ChatsScreenState extends State<ChatsScreen> {
           await ChatMuteStore.muteForever(pubkey);
           break;
       }
+    }
+    if (mounted) _clearSelection();
+  }
+
+  Future<void> _handlePinAction() async {
+    if (_selectedPubkeys.length != 1) return;
+    final pubkey = _selectedPubkeys.first;
+    if (ChatPinStore.isPinned(pubkey)) {
+      await ChatPinStore.unpin(pubkey);
+      ChatmeToast.show('Chat unpinned');
+    } else {
+      await ChatPinStore.pruneMissing(Hive.box<Contact>('contacts').containsKey);
+      final pinned = await ChatPinStore.pin(pubkey);
+      ChatmeToast.show(
+        pinned
+            ? 'Chat pinned'
+            : 'You can pin up to ${ChatPinStore.maxPins} chats',
+      );
     }
     if (mounted) _clearSelection();
   }
@@ -366,6 +387,20 @@ class _ChatsScreenState extends State<ChatsScreen> {
         ),
       ),
       actions: [
+        if (_selectedPubkeys.length == 1)
+          IconButton(
+            key: const Key('chat-pin-action'),
+            tooltip: ChatPinStore.isPinned(_selectedPubkeys.first)
+                ? 'Unpin'
+                : 'Pin',
+            icon: Icon(
+              ChatPinStore.isPinned(_selectedPubkeys.first)
+                  ? Icons.push_pin
+                  : Icons.push_pin_outlined,
+              color: ChatmeColors.textPrimary,
+            ),
+            onPressed: _handlePinAction,
+          ),
         IconButton(
           key: const Key('chat-mute-action'),
           tooltip: unmute ? 'Unmute' : 'Mute',
@@ -455,7 +490,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
             ChatmeSearchBar(
               controller: _searchController,
               focusNode: _searchFocusNode,
-              hintText: 'Search contact or messages',
+              hintText: 'Search',
               onChanged: (val) {
                 _clearSelection();
                 setState(() {
@@ -565,9 +600,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         }
                       }
 
-                      // Sort chats by most recent
-                      chatPreviews.sort((a, b) =>
-                          (b['time'] as int).compareTo(a['time'] as int));
+                      // Pinned chats first, the rest by most recent. Pins are
+                      // ignored while searching.
+                      ChatPinStore.sortChats<Map<String, dynamic>>(
+                        chatPreviews,
+                        pubkeyOf: (e) => (e['contact'] as Contact).pubkey,
+                        timeOf: (e) => e['time'] as int,
+                        pinsFirst: _searchQuery.isEmpty,
+                      );
 
                       final globalResults = _globalPeopleSearch.results;
                       final showGlobalSection = _searchQuery.trim().length >= 2 &&
@@ -905,6 +945,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     // No cleanup here: a build must not bump the revision it is listening to.
     final bool isMuted =
         ChatMuteStore.isMuted(contact.pubkey, cleanupExpired: false);
+    final bool isPinned = ChatPinStore.isPinned(contact.pubkey);
 
     final isMe = lastMsg?.senderPubkey == myPubkey;
     final String? draft = ChatDrafts.read(contact.pubkey);
@@ -1034,23 +1075,27 @@ class _ChatsScreenState extends State<ChatsScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (isMuted)
-                Padding(
-                  padding: EdgeInsets.only(
-                    right: contact.unreadCount > 0 ? 6 : 0,
-                  ),
-                  child: const Icon(
-                    Icons.notifications_off,
-                    size: 18,
-                    color: ChatmeColors.textMuted,
-                  ),
+                const Icon(
+                  Icons.notifications_off,
+                  size: 18,
+                  color: ChatmeColors.textMuted,
                 ),
+              if (isMuted && isPinned) const SizedBox(width: 6),
+              if (isPinned)
+                const Icon(
+                  Icons.push_pin,
+                  size: 18,
+                  color: ChatmeColors.textMuted,
+                ),
+              if ((isMuted || isPinned) && contact.unreadCount > 0)
+                const SizedBox(width: 6),
               if (contact.unreadCount > 0)
                 Badge.count(
                   count: contact.unreadCount,
                   backgroundColor: ChatmeColors.statusDanger,
                   textColor: ChatmeColors.textPrimary,
                 )
-              else if (!isMuted)
+              else if (!isMuted && !isPinned)
                 const SizedBox(width: 18, height: 18),
             ],
           ),
@@ -1152,6 +1197,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     final chatKey = ChatManager.instance.getChatKey(myPubkey, contact.pubkey);
     await ChatManager.instance.deleteChatHistory(chatKey);
     ChatDrafts.clear(contact.pubkey);
+    await ChatPinStore.unpin(contact.pubkey);
     if (!contact.isSaved) {
       await Hive.box<Contact>('contacts').delete(contact.pubkey);
     }
