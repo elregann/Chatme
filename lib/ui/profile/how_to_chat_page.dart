@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../../core/theme/chatme_card.dart';
 import '../../core/theme/chatme_colors.dart';
 
 /// One expandable topic on the How to chat page.
@@ -185,7 +186,7 @@ class _SectionCardState extends State<_SectionCard> {
       color: ChatmeColors.surfaceMenu,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(ChatmeCard.radius),
         side: const BorderSide(color: ChatmeColors.borderSubtle, width: 0.5),
       ),
       child: Column(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:remixicon/remixicon.dart';
 import '../../core/theme/chatme_buttons.dart';
+import '../../core/theme/chatme_card.dart';
 import '../../core/theme/chatme_colors.dart';
 import '../../services/app_settings.dart';
 import '../../widgets/chatme_notice.dart';
@@ -102,7 +103,7 @@ class _RecoveryPhrasePageState extends State<RecoveryPhrasePage> {
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: cardColor,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(ChatmeCard.radius),
                 border: Border.all(color: borderColor, width: 0.5),
               ),
               child: hasMnemonic

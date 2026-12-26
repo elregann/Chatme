@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../../calls/call_video_quality.dart';
+import '../../core/theme/chatme_card.dart';
 import '../../core/theme/chatme_colors.dart';
 import '../../services/app_settings.dart';
 import '../../services/chatme_toast.dart';
@@ -89,7 +90,7 @@ class _VideoCallQualityPageState extends State<VideoCallQualityPage> {
             color: cardColor,
             clipBehavior: Clip.antiAlias,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(ChatmeCard.radius),
               side: const BorderSide(color: borderColor, width: 0.5),
             ),
             child: Column(

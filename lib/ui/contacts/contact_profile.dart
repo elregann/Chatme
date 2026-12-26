@@ -8,6 +8,7 @@ import 'package:remixicon/remixicon.dart';
 import '../../call_manager.dart';
 import '../../calls/call_media_type.dart';
 import '../../chat_manager.dart';
+import '../../core/theme/chatme_card.dart';
 import '../../core/theme/chatme_colors.dart';
 import '../../core/utils/debug_logger.dart';
 import '../../core/utils/key_utils.dart';
@@ -529,7 +530,7 @@ class _IdentityQrCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: cardColor,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(ChatmeCard.radius),
         border: Border.all(color: borderColor, width: 0.5),
       ),
       child: Row(
@@ -612,7 +613,7 @@ class _ContactActionButton extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           customBorder: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(ChatmeCard.radius),
           ),
           overlayColor: const WidgetStatePropertyAll<Color?>(Colors.transparent),
           splashFactory: NoSplash.splashFactory,
@@ -621,7 +622,7 @@ class _ContactActionButton extends StatelessWidget {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: cardColor,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(ChatmeCard.radius),
               border: Border.all(color: borderColor, width: 0.5),
             ),
             child: Column(
@@ -683,7 +684,7 @@ class _CopyBox extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
           color: cardColor,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(ChatmeCard.radius),
           border: Border.all(color: borderColor, width: 0.5),
         ),
         child: Row(

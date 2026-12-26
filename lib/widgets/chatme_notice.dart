@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/theme/chatme_card.dart';
 import '../core/theme/chatme_colors.dart';
 
 /// A neutral card for information and warnings, matching the menu cards.
@@ -24,7 +25,7 @@ class ChatmeNotice extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: ChatmeColors.surfaceMenu,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(ChatmeCard.radius),
         border: Border.all(color: ChatmeColors.borderSubtle, width: 0.5),
       ),
       child: Row(

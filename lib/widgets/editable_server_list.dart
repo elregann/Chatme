@@ -1,6 +1,7 @@
 // editable_server_list.dart
 
 import 'package:flutter/material.dart';
+import '../core/theme/chatme_card.dart';
 import '../core/theme/chatme_colors.dart';
 import '../services/server_lists.dart';
 
@@ -216,7 +217,7 @@ class _EditableServerListState extends State<EditableServerList> {
         Container(
           decoration: BoxDecoration(
             color: cardColor,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(ChatmeCard.radius),
             border: Border.all(color: borderColor, width: 0.5),
           ),
           child: Column(children: rows),

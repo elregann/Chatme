@@ -3,6 +3,8 @@
 import '../../widgets/confirm_dialog.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/chatme_buttons.dart';
+import '../../core/theme/chatme_card.dart';
+import '../../core/theme/chatme_field.dart';
 import '../../core/theme/chatme_colors.dart';
 import '../../core/utils/bio_text.dart';
 import '../../services/app_settings.dart';
@@ -150,7 +152,7 @@ class _GlobalIdPageState extends State<GlobalIdPage> {
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   color: cardColor,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(ChatmeCard.radius),
                   border: Border.all(color: borderColor, width: 0.5),
                 ),
                 child: Text(
@@ -178,7 +180,7 @@ class _GlobalIdPageState extends State<GlobalIdPage> {
             Container(
               decoration: BoxDecoration(
                 color: cardColor,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(ChatmeField.radius),
                 border: Border.all(color: borderColor, width: 0.5),
               ),
               child: Row(
@@ -325,7 +327,7 @@ class _GlobalIdPageState extends State<GlobalIdPage> {
             Container(
               decoration: BoxDecoration(
                 color: cardColor,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(ChatmeField.radius),
                 border: Border.all(color: borderColor, width: 0.5),
               ),
               padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),

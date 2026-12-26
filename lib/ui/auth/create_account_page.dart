@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/crypto/key_generator.dart';
 import '../../core/theme/chatme_buttons.dart';
+import '../../core/theme/chatme_card.dart';
 import '../../core/theme/chatme_colors.dart';
 import '../../services/app_settings.dart';
 import '../../services/chatme_toast.dart';
@@ -116,7 +117,7 @@ class _CreateAccountPageState extends State<CreateAccountPage> {
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: ChatmeColors.surfaceMenu,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(ChatmeCard.radius),
                 border: Border.all(
                   color: ChatmeColors.borderSubtle,
                   width: 0.5,

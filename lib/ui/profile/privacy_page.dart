@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
+import '../../core/theme/chatme_card.dart';
 import '../../core/theme/chatme_colors.dart';
 import '../../services/app_settings.dart';
 import '../../services/link_preview_service.dart';
@@ -56,7 +57,7 @@ class PrivacyPage extends StatelessWidget {
                 color: cardColor,
                 clipBehavior: Clip.antiAlias,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(ChatmeCard.radius),
                   side: const BorderSide(color: borderColor, width: 0.5),
                 ),
                 child: Column(

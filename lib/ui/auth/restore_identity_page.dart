@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/chatme_buttons.dart';
+import '../../core/theme/chatme_field.dart';
 import '../../core/theme/chatme_colors.dart';
 import '../../core/utils/key_utils.dart';
 import '../../services/app_settings.dart';
@@ -129,7 +130,7 @@ class _RestoreIdentityPageState extends State<RestoreIdentityPage> {
             Container(
               decoration: BoxDecoration(
                 color: ChatmeColors.surfaceMenu,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(ChatmeField.radius),
                 border: Border.all(
                   color: _error == null
                       ? ChatmeColors.borderSubtle

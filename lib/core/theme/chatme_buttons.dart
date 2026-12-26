@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'chatme_card.dart';
 import 'chatme_colors.dart';
 
 /// Accent color used for text buttons and switches.
@@ -26,7 +27,7 @@ final SwitchThemeData chatmeSwitchTheme = SwitchThemeData(
 class ChatmeButtonStyles {
   ChatmeButtonStyles._();
 
-  static const double radius = 12;
+  static const double radius = ChatmeCard.radius;
   static const double chipRadius = 8;
   static const EdgeInsets padding =
       EdgeInsets.symmetric(horizontal: 16, vertical: 14);

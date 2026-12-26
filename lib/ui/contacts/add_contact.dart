@@ -7,6 +7,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'dart:async';
 import '../../models/contact.dart';
 import '../../core/theme/chatme_buttons.dart';
+import '../../core/theme/chatme_field.dart';
 import '../../core/theme/chatme_colors.dart';
 import '../../core/utils/debug_logger.dart';
 import '../../core/utils/key_utils.dart';
@@ -116,23 +117,23 @@ class _AddContactPageState extends State<AddContactPage> {
                   filled: true,
                   fillColor: cardColor,
                   border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(ChatmeField.radius),
                       borderSide:
                           const BorderSide(color: borderColor, width: 0.5)),
                   enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(ChatmeField.radius),
                       borderSide:
                           const BorderSide(color: borderColor, width: 0.5)),
                   focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(ChatmeField.radius),
                       borderSide:
                           const BorderSide(color: borderColor, width: 0.5)),
                   errorBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(ChatmeField.radius),
                       borderSide:
                           const BorderSide(color: borderColor, width: 0.5)),
                   focusedErrorBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(ChatmeField.radius),
                       borderSide:
                           const BorderSide(color: borderColor, width: 0.5)),
                   errorStyle: const TextStyle(fontSize: 11, height: 1.2),
@@ -174,23 +175,23 @@ class _AddContactPageState extends State<AddContactPage> {
                   filled: true,
                   fillColor: cardColor,
                   border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(ChatmeField.radius),
                       borderSide:
                           const BorderSide(color: borderColor, width: 0.5)),
                   enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(ChatmeField.radius),
                       borderSide:
                           const BorderSide(color: borderColor, width: 0.5)),
                   focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(ChatmeField.radius),
                       borderSide:
                           const BorderSide(color: borderColor, width: 0.5)),
                   errorBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(ChatmeField.radius),
                       borderSide:
                           const BorderSide(color: borderColor, width: 0.5)),
                   focusedErrorBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(ChatmeField.radius),
                       borderSide:
                           const BorderSide(color: borderColor, width: 0.5)),
                   errorStyle: const TextStyle(fontSize: 11, height: 1.2),

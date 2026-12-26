@@ -159,7 +159,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(ChatmeButtonStyles.radius),
                     border: Border.all(color: borderColor, width: 0.5),
                   ),
                   child: const Row(
@@ -187,7 +187,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(ChatmeButtonStyles.radius),
                     border: Border.all(color: borderColor, width: 0.5),
                   ),
                   child: const Row(

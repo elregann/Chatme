@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:chatme/call_manager.dart';
 import 'package:chatme/calls/call_media_type.dart';
+import 'package:chatme/core/theme/chatme_card.dart';
 import 'package:chatme/core/theme/chatme_colors.dart';
 import 'package:chatme/core/utils/bg_inbox.dart';
 import 'package:chatme/models/call_log.dart';
@@ -205,7 +206,7 @@ void main() {
   void expectActionBorder(Container container) {
     final decoration = container.decoration! as BoxDecoration;
     expect(decoration.color, ChatmeColors.surfaceMenu);
-    expect(decoration.borderRadius, BorderRadius.circular(12));
+    expect(decoration.borderRadius, BorderRadius.circular(ChatmeCard.radius));
     expect(
       decoration.border,
       Border.all(color: ChatmeColors.borderSubtle, width: 0.5),
