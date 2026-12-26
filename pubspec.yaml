@@ -2,7 +2,7 @@ name: chatme
 description: "Chat App with Nostr"
 publish_to: 'none'
 
-version: 3.10.2+32
+version: 3.11.0+33
 environment:
   sdk: '>=3.4.4 <4.0.0'
 

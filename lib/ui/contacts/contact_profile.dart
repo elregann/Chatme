@@ -4,17 +4,26 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hive_flutter/hive_flutter.dart';
+import 'package:remixicon/remixicon.dart';
+import '../../call_manager.dart';
+import '../../calls/call_media_type.dart';
 import '../../chat_manager.dart';
 import '../../core/theme/chatme_colors.dart';
 import '../../core/utils/debug_logger.dart';
 import '../../core/utils/key_utils.dart';
 import '../../core/utils/shortcut_helper.dart';
+import '../../core/utils/ui_utils.dart';
 import '../../models/contact.dart';
 import '../../relay_manager.dart';
+import '../../room_chat.dart';
 import '../../services/app_settings.dart';
+import '../../services/chat_mute_store.dart';
+import '../../services/chat_reply.dart';
 import '../../services/profile_meta_store.dart';
 import '../../widgets/chatme_menu.dart';
+import '../../widgets/chatme_nav_capsule.dart';
 import '../../widgets/confirm_dialog.dart';
+import '../../widgets/mute_chat_dialog.dart';
 import '../../widgets/user_avatar.dart';
 import '../../widgets/profile_photo_viewer.dart';
 import '../../widgets/media_history_grid.dart';
@@ -164,6 +173,58 @@ class ContactProfilePage extends StatelessWidget {
     DebugLogger.log('[Contact] Removed: ${current.pubkey}', type: 'UI');
   }
 
+  void _openRoomChat(BuildContext context, Contact current) {
+    if (ChatScreenRegistry.find(current.pubkey) != null) {
+      Navigator.pop(context);
+      return;
+    }
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChatDetailScreen(
+          contact: current,
+          relayManager: relayManager,
+        ),
+      ),
+    );
+  }
+
+  /// Mirrors the Chats mute action: an already muted peer is unmuted directly,
+  /// otherwise the same duration dialog is shown.
+  Future<void> _handleMute(BuildContext context, String pubkey) async {
+    if (ChatMuteStore.isMuted(pubkey, cleanupExpired: false)) {
+      await ChatMuteStore.unmute(pubkey);
+      return;
+    }
+
+    final choice = await showMuteChatDialog(context);
+    if (choice == null) return;
+    switch (choice) {
+      case MuteDurationChoice.eightHours:
+        await ChatMuteStore.muteFor(pubkey, const Duration(hours: 8));
+      case MuteDurationChoice.oneWeek:
+        await ChatMuteStore.muteFor(pubkey, const Duration(days: 7));
+      case MuteDurationChoice.always:
+        await ChatMuteStore.muteForever(pubkey);
+    }
+  }
+
+  void _startCall(
+    BuildContext context,
+    Contact current, {
+    CallMediaType mediaType = CallMediaType.voice,
+  }) {
+    HapticFeedback.lightImpact();
+    CallManager.instance.startCallFlow(
+      context: context,
+      peerName: AppSettings.getContactDisplayName(current),
+      peerPubkey: current.pubkey,
+      relay: relayManager,
+      peerColor: UIUtils.getAvatarColor(current.pubkey),
+      mediaType: mediaType,
+    );
+  }
+
   Widget _buildPage(BuildContext context, Contact current) {
     const bgColor = ChatmeColors.backgroundPrimary;
     const cardColor = ChatmeColors.surfaceMenu;
@@ -275,7 +336,70 @@ class ContactProfilePage extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     ProfileBioBuilder(pubkey: current.pubkey),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 10),
+                    ListenableBuilder(
+                      listenable: ChatMuteStore.revision,
+                      builder: (context, _) {
+                        final isMuted = ChatMuteStore.isMuted(
+                          current.pubkey,
+                          cleanupExpired: false,
+                        );
+                        return Row(
+                          children: [
+                            Expanded(
+                              child: _ContactActionButton(
+                                icon: Remix.chat_3_line,
+                                label: 'Message',
+                                cardColor: cardColor,
+                                borderColor: borderColor,
+                                textPrimary: textPrimary,
+                                onTap: () => _openRoomChat(context, current),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: _ContactActionButton(
+                                icon: isMuted
+                                    ? Icons.notifications_active
+                                    : Icons.notifications_off,
+                                label: 'Mute',
+                                cardColor: cardColor,
+                                borderColor: borderColor,
+                                textPrimary: textPrimary,
+                                onTap: () => _handleMute(context, current.pubkey),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: _ContactActionButton(
+                                icon: Icons.phone_outlined,
+                                label: 'Call',
+                                cardColor: cardColor,
+                                borderColor: borderColor,
+                                textPrimary: textPrimary,
+                                onTap: () => _startCall(context, current),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: _ContactActionButton(
+                                icon: Icons.videocam_outlined,
+                                label: 'Video',
+                                cardColor: cardColor,
+                                borderColor: borderColor,
+                                textPrimary: textPrimary,
+                                onTap: () => _startCall(
+                                  context,
+                                  current,
+                                  mediaType: CallMediaType.video,
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 10),
                     _IdentityQrCard(
                       username: username,
                       cardColor: cardColor,
@@ -453,6 +577,79 @@ class _IdentityQrCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ContactActionButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color cardColor;
+  final Color borderColor;
+  final Color textPrimary;
+  final VoidCallback onTap;
+
+  const _ContactActionButton({
+    required this.icon,
+    required this.label,
+    required this.cardColor,
+    required this.borderColor,
+    required this.textPrimary,
+    required this.onTap,
+  });
+
+  /// Icon-above-label metrics follow [ChatmeNavCapsule] so the action row reads
+  /// as compactly as the bottom navigation, while keeping each box's own border.
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          customBorder: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          overlayColor: const WidgetStatePropertyAll<Color?>(Colors.transparent),
+          splashFactory: NoSplash.splashFactory,
+          child: Container(
+            height: ChatmeNavCapsule.height,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: cardColor,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: borderColor, width: 0.5),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  icon,
+                  size: ChatmeNavCapsule.iconSize,
+                  color: textPrimary,
+                ),
+                const SizedBox(height: ChatmeNavCapsule.labelGap),
+                Text(
+                  label,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  textScaler: TextScaler.noScaling,
+                  style: TextStyle(
+                    color: textPrimary,
+                    fontSize: ChatmeNavCapsule.labelSize,
+                    height: 1.2,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
