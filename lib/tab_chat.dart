@@ -727,6 +727,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                                     widget.relayManager,
                                                 initialMessageId: msg.id,
                                               )));
+                                  _resetSearchAfterOpeningChat();
                                 },
                               );
                             }),
@@ -863,6 +864,17 @@ class _ChatsScreenState extends State<ChatsScreen> {
     ];
   }
 
+  void _resetSearchAfterOpeningChat() {
+    _searchFocusNode.unfocus();
+    if (_searchController.text.isEmpty && _searchQuery.isEmpty) return;
+    _searchController.clear();
+    setState(() {
+      _searchQuery = "";
+      _showAllGlobalPeople = false;
+    });
+    _globalPeopleSearch.schedule('');
+  }
+
   void _openGlobalPerson(Map<String, String> res) {
     _searchFocusNode.unfocus();
     final normalizedPubkey = KeyUtils.normalizeToHex(res['pubkey']!);
@@ -881,6 +893,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         ),
       ),
     );
+    _resetSearchAfterOpeningChat();
   }
 
   Widget _buildNoResultState() {
@@ -1116,6 +1129,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
             ),
           ),
         );
+        _resetSearchAfterOpeningChat();
       },
     );
   }

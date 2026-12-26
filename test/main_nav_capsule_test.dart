@@ -84,7 +84,7 @@ void main() {
   });
 
   test('the Calls icon carries a numbered badge that clears on tab changes', () {
-    expect(main.contains('CountBadgeIcon(icon: Remix.phone_line'), isTrue);
+    expect(main.contains('CountBadgeIcon(icon: Icons.phone_outlined'), isTrue);
     expect(main.contains('static const int _callsIndex = 1;'), isTrue);
     expect(
       RegExp(r'_selectedIndex == _callsIndex\s*\? 0').hasMatch(main),
